@@ -1,22 +1,23 @@
 import { useEffect, useRef, useState } from 'react';
 import { getRole, nightReminder } from '../data';
-import { bringDawn, guide, nightKind, stepName, stepNote } from '../lib/nightGuide';
+import { guide, nightKind, stepName, stepNote } from '../lib/nightGuide';
 import { joinNames } from '../lib/util';
 import {
   answerFor,
   askAgain,
   autoOn,
   chosen,
-  currentStep,
   editFirst,
   editOutcome,
+  nextToVisit,
   nightPlan,
   reopen,
   rework,
-  setAuto,
   settle,
   skip,
   startAutoNight,
+  visitNext,
+  visitTarget,
   type PlanHolder,
   type PlanStep,
 } from '../night/auto';
@@ -26,6 +27,7 @@ import type { Ask, GameState } from '../state/types';
 import { useUI } from '../state/ui';
 import { useView } from '../state/view';
 import { Icon } from './Icon';
+import { DawnWait, NightMode, nextLabel, Then } from './NightGuide';
 import { PanelView } from './PanelView';
 import { RichText } from './RichText';
 import { NightIcon } from './SidePanel';
@@ -52,7 +54,7 @@ export function AutoNightPanel() {
   const hidden = useUI((s) => s.hideGrimoire);
   const [picked, setPicked] = useState<string | null>(null);
   const list = useRef<HTMLOListElement>(null);
-  const curKey = g.phase === 'night' && autoOn(g) ? currentStep(nightPlan(g))?.key : undefined;
+  const curKey = g.phase === 'night' && autoOn(g) ? nextToVisit(g, nightPlan(g))?.key : undefined;
   // Keep the step being done in sight in the list, as the night moves on.
   useEffect(() => {
     const row = list.current?.querySelector<HTMLElement>('.auto-row.cur');
@@ -60,14 +62,14 @@ export function AutoNightPanel() {
   }, [curKey, open]);
   if (view.mode !== 'st' || g.phase !== 'night' || !g.revealed || g.ended || hidden || !autoOn(g)) return null;
   const plan = nightPlan(g);
-  const cur = currentStep(plan);
+  const cur = nextToVisit(g, plan);
   const shown = plan.find((p) => p.key === picked) ?? cur;
   const at = cur ? plan.indexOf(cur) + 1 : plan.length;
   const waiting = plan.filter((p) => p.status === 'waiting').length;
   if (!open) {
     return (
       <button className="night-guide-tab surface" onClick={() => useUI.setState({ nightGuide: true })} title="Open the night">
-        <Icon name="moon" /> {at} of {plan.length}: {cur ? stepName(cur.step) : 'Dawn'}
+        <Icon name="moon" /> {at} of {plan.length}: {cur && cur.step.row.id !== 'dawn' ? stepName(cur.step) : 'Dawn'}
         {waiting > 0 && <span className="auto-count">{waiting} waiting</span>}
       </button>
     );
@@ -76,12 +78,10 @@ export function AutoNightPanel() {
     <div className="night-guide auto-night surface" role="region" aria-label="The night">
       <div className="night-guide-head">
         <span className="eyebrow">
-          <Icon name="moon" /> Night {g.day} · players choose on their screens
+          <Icon name="moon" /> Night {g.day} · questions go out as you arrive
         </span>
         <span className="auto-head-tools">
-          <button className="btn small quiet" onClick={() => setAuto(false)} title="Run the night by hand instead, waking each character yourself">
-            Run by hand
-          </button>
+          <NightMode auto />
           <button className="night-guide-hide" onClick={() => useUI.setState({ nightGuide: false })} title="Tuck the night away" aria-label="Tuck the night away">
             <Icon name="chevronDown" />
           </button>
@@ -203,7 +203,7 @@ function Answer({ p, seatId, ask, choice, asked, forced, g, done }: { p: PlanSte
           </>
         ) : (
           <>
-            <b>{name}</b> hasn’t been asked yet <small>{p.role?.late ? '(when its turn comes)' : '(after what they’re shown first)'}</small>
+            <b>{name}</b> hasn’t been asked yet <small>{g.visiting === p.key ? '(as you arrive)' : '(when you get to their bedside)'}</small>
           </>
         )}
       </span>
@@ -243,6 +243,7 @@ function describe(g: GameState, c: Choice, ask: Ask): string {
 /** The Storyteller choosing for a player: players round the circle, or a character from the script. */
 function AnswerPicker({ g, ask, self, done }: { g: GameState; ask: Ask; self: string; done: (c: Choice) => void }) {
   const [ids, setIds] = useState<string[]>([]);
+  const [role, setRole] = useState('');
   if (!ask) return null;
   if (ask.kind === 'yesno') {
     return (
@@ -286,21 +287,53 @@ function AnswerPicker({ g, ask, self, done }: { g: GameState; ask: Ask; self: st
           {seatName(g, s.id)}
         </button>
       ))}
-      <button className="btn small primary" disabled={ids.length !== ask.count && !(ask.optional && !ids.length)} onClick={() => done({ seatIds: ids })}>
+      {ask.chars ? (
+        // A player and a character (the Pit-Hag).
+        <select value={role} onChange={(e) => setRole(e.target.value)}>
+          <option value="" disabled>
+            And a character…
+          </option>
+          {g.script.roles
+            .map((id) => getRole(id))
+            .filter((r) => r && (!ask.teams || ask.teams.includes(r.team)))
+            .map((r) => (
+              <option key={r!.id} value={r!.id}>
+                {r!.name}
+              </option>
+            ))}
+        </select>
+      ) : null}
+      <button
+        className="btn small primary"
+        disabled={(ids.length !== ask.count || (Boolean(ask.chars) && !role)) && !(ask.optional && !ids.length)}
+        onClick={() => done({ seatIds: ids, ...(ask.chars && role ? { roleIds: [role] } : {}) })}
+      >
         Use
       </button>
     </div>
   );
 }
 
-const effectText = (g: GameState, e: NightEffect): string =>
-  e.k === 'token'
-    ? `${e.text} reminder on ${seatName(g, e.seatId)}`
-    : e.k === 'kill'
-      ? `${seatName(g, e.seatId)} dies`
-      : e.k === 'swap'
-        ? `${seatName(g, e.a)} and ${seatName(g, e.b)} swap characters`
-        : `${seatName(g, e.seatId)} becomes the ${getRole(e.roleId)?.name ?? e.roleId}`;
+function effectText(g: GameState, e: NightEffect): string {
+  switch (e.k) {
+    case 'token':
+      return `${e.text} reminder on ${seatName(g, e.seatId)}`;
+    case 'untoken':
+      return e.seatId ? `${e.text} reminder off ${seatName(g, e.seatId)}` : `${e.text} reminders off`;
+    case 'kill':
+      return `${seatName(g, e.seatId)} dies`;
+    case 'revive':
+      return `${seatName(g, e.seatId)} comes back to life`;
+    case 'swap':
+      return `${seatName(g, e.a)} and ${seatName(g, e.b)} swap characters${e.alignments ? ' and alignments' : ''}`;
+    case 'become':
+      return `${seatName(g, e.seatId)} becomes the ${getRole(e.roleId)?.name ?? e.roleId}`;
+    case 'align':
+      return `${seatName(g, e.seatId)} turns ${e.evil ? 'evil' : 'good'}`;
+    case 'shown':
+      return e.roleId ? `${seatName(g, e.seatId)} is told they are the ${getRole(e.roleId)?.name ?? e.roleId}` : `${seatName(g, e.seatId)} learns their real character`;
+  }
+}
 
 /** What the grimoire says: the information (and to whom), notes, the tokens and deaths, and the false answer. */
 function Suggestion({ o, outKey, g, name, done }: { o: KeptOutcome; outKey: string; g: GameState; name: string; done: boolean }) {
@@ -327,6 +360,21 @@ function Suggestion({ o, outKey, g, name, done }: { o: KeptOutcome; outKey: stri
           )}
         </div>
       )}
+      {!o.unreliable && o.alt && !done && (
+        // Nobody drunk or poisoned, but the Storyteller has a real choice here (the Barista's other gift, naming a
+        // character not in play): the suggestion, or the other way.
+        <div className="auto-warn auto-choice">
+          <span className="grow">Or the other way:</span>
+          <span className="auto-toggle">
+            <button className={`btn small ${!o.useAlt ? 'primary' : ''}`} onClick={() => editOutcome(outKey, (x) => (x.useAlt = false))}>
+              As suggested
+            </button>
+            <button className={`btn small ${o.useAlt ? 'primary' : ''}`} onClick={() => editOutcome(outKey, (x) => (x.useAlt = true))}>
+              {o.alt.label}
+            </button>
+          </span>
+        </div>
+      )}
       {(use.panels.length > 0 || o.grimoire) && o.to.length > 0 && (
         <div className="auto-info">
           <span className="auto-label">
@@ -343,7 +391,7 @@ function Suggestion({ o, outKey, g, name, done }: { o: KeptOutcome; outKey: stri
           ))}
         </ul>
       )}
-      {(use.effects.length > 0 || o.tell?.length) && (
+      {(use.effects.length > 0 || use.tell?.length) && (
         <div className="auto-effects">
           <span className="auto-label">{done ? 'Done' : 'Then'}</span>
           {use.effects.map((e, i) => (
@@ -351,7 +399,7 @@ function Suggestion({ o, outKey, g, name, done }: { o: KeptOutcome; outKey: stri
               {effectText(g, e)}
             </span>
           ))}
-          {o.tell?.length ? <span className="auto-effect">and each is told their new character</span> : null}
+          {use.tell?.length ? <span className="auto-effect">and each is told their new character</span> : null}
         </div>
       )}
       {canKill && !done && (
@@ -397,57 +445,71 @@ function Actions({ p, g, outs, current }: { p: PlanStep; g: GameState; outs: Kep
       </div>
     );
   }
+  if (id === 'dawn') return <DawnWait g={g} />;
   if (p.kind === 'special') {
     return (
       <div className="night-guide-actions">
         <span className="grow" />
-        {id === 'dawn' ? (
-          <button className="btn primary" onClick={bringDawn}>
-            <Icon name="sun" /> Bring the dawn
-          </button>
-        ) : (
-          <button className="btn primary" onClick={() => skip(p.key)}>
-            Done
-          </button>
-        )}
+        <button className="btn primary" onClick={() => visitNext(p.key)}>
+          Start the night <Icon name="chevronRight" />
+        </button>
       </div>
     );
   }
+  if (!current) return <div className="night-guide-actions"><span className="grow auto-says">Not its turn yet.</span></div>;
+  const plan = nightPlan(g);
+  // Nobody is asked anything until the Storyteller has floated over to their bedside.
+  if (g.visiting !== p.key) {
+    const target = visitTarget(g, p);
+    const first = !plan.some((s) => s.step.row.id !== 'dusk' && g.nightDone.includes(s.key));
+    return (
+      <div className="night-guide-actions">
+        <span className="grow" />
+        <button className="btn primary" onClick={() => visitNext()} title="Float over to their bedside: their question goes out as you arrive">
+          {first ? 'Start the night: ' : ''}Go to {target ? seatName(g, target) : who(g, p)} <Icon name="chevronRight" />
+        </button>
+      </div>
+    );
+  }
+  const next = nextLabel(g, plan, p.key);
   const byHand = p.step.who.length > 0 && (
-    <button className="btn" onClick={() => guide.wake(p.step)} title="Open the wake screen for this, as the guided night does">
-      <Icon name="wake" /> Wake by hand
+    <button className="btn" onClick={() => guide.wake(p.step)} title="Open the wake screen for this, with their cards and question laid out">
+      <Icon name="wake" /> Wake screen
+    </button>
+  );
+  const pass = (
+    <button className="btn small quiet" onClick={() => { skip(p.key); visitNext(p.key); }} title="Leave this one, do nothing, and go to the next bedside">
+      Pass
     </button>
   );
   if (p.kind === 'manual' || p.status === 'idle') {
     return (
       <div className="night-guide-actions">
-        <button className="btn" onClick={() => skip(p.key)}>
-          {p.status === 'idle' ? 'Tick it off' : 'Done'}
-        </button>
-        <span className="grow" />
         {byHand}
+        <span className="grow" />
+        <button className="btn primary" onClick={() => visitNext(p.key)} title="Put them back to sleep, tick this off and go to the next bedside">
+          {next} <Icon name="chevronRight" />
+        </button>
       </div>
     );
   }
   if (p.kind === 'preset') {
     return (
       <div className="night-guide-actions">
-        <button className="btn" onClick={() => skip(p.key)}>
-          Skip
-        </button>
+        {pass}
         <span className="grow" />
         <button className="btn" onClick={() => editFirst(p.key)}>
           <Icon name="pencil" /> Edit first
         </button>
-        <button className="btn primary" onClick={() => settle(p.key)}>
-          <Icon name="wake" /> Show them
+        <button className="btn primary" onClick={() => { settle(p.key); visitNext(p.key); }}>
+          <Icon name="wake" /> Show them <Then g={g} plan={plan} k={p.key} /> <Icon name="chevronRight" />
         </button>
       </div>
     );
   }
   const info = outs.some((o) => o.to.length > 0 && (chosen(o).panels.length > 0 || o.grimoire));
   const effects = outs.flatMap((o) => chosen(o).effects);
-  const tells = outs.some((o) => o.tell?.length);
+  const tells = outs.some((o) => chosen(o).tell?.length);
   const label = info
     ? `Show ${joinNames([...new Set(outs.flatMap((o) => o.to))].map((x) => seatName(g, x)))}`
     : effects.length || tells
@@ -458,9 +520,7 @@ function Actions({ p, g, outs, current }: { p: PlanStep; g: GameState; outs: Kep
   const ready = p.status === 'ready' && outs.length > 0;
   return (
     <div className="night-guide-actions">
-      <button className="btn" onClick={() => skip(p.key)} title="Tick this off without doing anything">
-        Skip
-      </button>
+      {pass}
       <span className="grow" />
       {!ready && byHand}
       {ready && (
@@ -474,11 +534,11 @@ function Actions({ p, g, outs, current }: { p: PlanStep; g: GameState; outs: Kep
         </button>
       )}
       {ready ? (
-        <button className="btn primary" onClick={() => settle(p.key)}>
-          {info ? <Icon name="wake" /> : <Icon name="check" />} {label}
+        <button className="btn primary" onClick={() => { settle(p.key); visitNext(p.key); }} title={`${label}, then ${next.toLowerCase()}`}>
+          {info ? <Icon name="wake" /> : <Icon name="check" />} {label} <Then g={g} plan={plan} k={p.key} /> <Icon name="chevronRight" />
         </button>
       ) : (
-        <span className="auto-says">{current ? (p.status === 'ready' ? 'Working it out…' : 'Waiting for an answer.') : 'Not its turn yet.'}</span>
+        <span className="auto-says">{p.status === 'ready' ? 'Working it out…' : 'Waiting for an answer.'}</span>
       )}
     </div>
   );

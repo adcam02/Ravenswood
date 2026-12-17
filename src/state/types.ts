@@ -138,6 +138,8 @@ export type Ask =
       only?: 'alive' | 'dead';
       /** Characters: only these teams (the Hatter's Minions choose a Minion). */
       teams?: Team[];
+      /** Players, and this many characters too (the Pit-Hag, the Cerenovus, the Gambler: "a player and a character"). */
+      chars?: number;
     })
   | null;
 
@@ -266,23 +268,6 @@ export interface DeathRecord {
   at: number;
 }
 
-/** A letter posted in someone's letterbox by day, for them to open in bed that night. */
-export interface Letter {
-  id: string;
-  /** Seat ids: who wrote it, and whose letterbox it went in. */
-  from: string;
-  to: string;
-  /** Signed with the writer's name, or null for an anonymous letter. */
-  name: string | null;
-  text: string;
-  /** The night it arrives on: posted on day N, it can be opened in bed from night N + 1. */
-  night: number;
-  at: number;
-}
-
-/** A letter as its reader gets it: who signed it (if anyone), never which seat wrote it. */
-export type LetterIn = Omit<Letter, 'from' | 'to'>;
-
 /** A messenger pigeon: someone wants to speak to `to`, and says where they are. */
 export interface Pigeon {
   id: string;
@@ -364,8 +349,6 @@ export interface GameState {
   nightDeaths: string[];
   /** This morning's replay of the night's deaths, until night falls again (or the Storyteller skips it). */
   dawn?: DawnReel | null;
-  /** Letters posted this game. */
-  letters?: Letter[];
   /** Messenger pigeons sent lately, newest last. */
   pigeons?: Pigeon[];
   /** Slayer claims this game, oldest first. */
@@ -388,6 +371,14 @@ export interface GameState {
   nightDone: string[];
   /** The automated night (players choose on their own screens), as far as it has gone tonight. Never sent to players. */
   autoNight?: AutoNight | null;
+  /** Storyteller: the night step they're at the bedside for (questions only go out once they're there). */
+  visiting?: string | null;
+  /** Storyteller: when they finished the night order and slipped away (so nobody can tell who was woken last). */
+  purgatory?: number | null;
+  /** The day's execution, kept into the night even if they survived it (the Vortox, the Zombuul care). */
+  executedLast?: { seatId: string; day: number; survived: boolean } | null;
+  /** Storyteller: rule triggers already answered (the Virgin's nomination, the Fool's first death), so they aren't asked again. */
+  triggersDone?: string[];
   /** Domains open in town just now (game/domain.ts), and the day each seat last opened one. */
   domains?: DomainState[];
   domainDay?: Record<string, number>;
@@ -425,8 +416,6 @@ export interface PublicSeat {
   look: Look | null;
   /** The day number they wear a gold star. */
   star?: number | null;
-  /** Letters are waiting in their letterbox (the little flag is up). */
-  mail?: boolean;
 }
 
 export interface PublicState {
@@ -507,8 +496,6 @@ export interface PrivateState {
   log: WakeMessage[];
   /** Replies this seat has sent. */
   replies: WakeReply[];
-  /** Letters that have arrived for this seat (from the first night after they were posted). */
-  letters?: LetterIn[];
   /** Killed tonight: the visit to play in their bedroom. */
   visit?: Visit | null;
   /** Pigeons that have come for this seat lately: who sent each, and where they said they were. */
@@ -640,7 +627,7 @@ export type PitAction =
 
 /** What a player has earned, as numbers and lists: the hats come from these. */
 export interface ProgressSnapshot extends Progress {
-  /** Running counts toward achievements (fish caught, votes, letters…). */
+  /** Running counts toward achievements (fish caught, votes, pigeons…). */
   tally: Record<string, number>;
 }
 
@@ -749,12 +736,8 @@ export type HostMessage =
   | { t: 'seat' }
   /** That animal is already someone else's (or being chosen by them): pick another. */
   | { t: 'taken'; animal: string; by: string }
-  /** Whether the letter just posted went in (it can't by night, or past the day's limit). */
-  | { t: 'posted'; ok: boolean }
   /** Whether the request to nominate just sent reached the Storyteller, or why not. */
   | { t: 'nominated'; ok: boolean; why?: string }
-  /** Whether the idea just posted in the idea box reached the Storyteller. */
-  | { t: 'ideaIn'; ok: boolean }
   /** Whether the pigeon just sent took off (they only fly by day, and need a rest between flights). */
   | { t: 'pigeoned'; ok: boolean; why?: string }
   /** `at` is the ping's own time, sent back so the player can tell how long the round trip took; `now` is the host's. */
@@ -811,10 +794,6 @@ export type ClientMessage =
   | { t: 'withdrawNomination'; id: string }
   /** A vote on how the one being executed goes. */
   | { t: 'method'; m: ExecMethod }
-  /** Post a letter in someone's letterbox (by day), signed or not. */
-  | { t: 'letter'; to: string; text: string; signed: boolean }
-  /** An idea or a request for the Storyteller, from the idea box. */
-  | { t: 'idea'; text: string }
   /** Send a messenger pigeon to someone: "<name> wants to speak to you", and where the sender is. */
   | { t: 'pigeon'; to: string; where: string }
   /** Something went wrong in this player's game, so the Storyteller knows. */

@@ -24,10 +24,6 @@ export type Modal =
   | { kind: 'nominate' }
   /** Who was who and how it went, once the game is over. */
   | { kind: 'recap' }
-  /** Writing a letter at the post office. */
-  | { kind: 'letter' }
-  /** Opening the letters that have come, in bed at night. */
-  | { kind: 'letters' }
   /** Who sits where round the circle, as the Storyteller sees it (from bed, like the chart on the wall). */
   | { kind: 'seating' }
   /** Hats and achievements: what's been earned, and what's still to find. */
@@ -42,10 +38,6 @@ export type Modal =
   | { kind: 'jukebox' }
   /** The leaderboard on the tavern wall. */
   | { kind: 'leaders' }
-  /** A player writing an idea or a request for the Storyteller, at the idea box. */
-  | { kind: 'idea' }
-  /** Storyteller: the ideas and requests players have posted. */
-  | { kind: 'ideas' }
   /** The night gallery: the drawings hanging there, the vote, and keeping your own. */
   | { kind: 'gallery' }
   /** Every drawing from the game that's just ended, night by night, with hearts to give. */

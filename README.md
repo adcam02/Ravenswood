@@ -58,19 +58,12 @@ logins: the Storyteller's browser hosts the game, and everyone connects straight
      bed, the fireplace, the rug and the chart on the wall are built in: it's where you sleep at night.
    - **The leaderboard** on the tavern wall shows the top five for money, games won, achievements and
      pet pit wins.
-   - **The idea box** beside the noticeboard takes ideas and requests for the Storyteller, who gets
-     them in an **Ideas** list on their top bar.
    - **The confession booth** stands in the church's front corner (and two more stand among the trees): two closets side by side with a
      latticed grille between them. Step into either side (E at its curtain) to sit inside. Whoever is in
      one side hears only whoever is in the other, and nobody outside hears them, even standing right by
      the booth. One person to a side; walking off (or E again) steps you back out. While someone sits on
      each side, the booth's velvet curtains draw across both doorways, and they open again as soon as
      either steps out.
-   - **The post office**, beside the road just south of the meeting circle, has a letterbox for every
-     player with their name on it. Write a letter there by day (signed, or anonymous) and post it in
-     someone's letterbox; a little red flag goes up on it. It arrives that night, and they open it in bed
-     (a **Letters** button appears when they have some). Each player is only ever sent their own letters,
-     and an anonymous one never carries who wrote it. A few letters a day each.
    - **Messenger pigeons**: the **Pigeon** button on a player's menu sends a pigeon to whoever they choose.
      It flies in to wherever that player is (even indoors), lands on their shoulder and tells them who wants
      to speak to them and where that person is ("in the church", "by the pond"), then bursts into confetti.
@@ -222,9 +215,9 @@ logins: the Storyteller's browser hosts the game, and everyone connects straight
 7. **Achievements.** Over 70 more things to do, with more than thirty more hats: win on the good team (a laurel wreath)
    or the evil team (devil horns), catch 10 fish (a pirate's tricorn), run a whole lap of the ring
    road (a jogger's headband), talk with someone through the confession booth (a confessor's candle),
-   post 5 letters (a postie's cap), plus surviving to the end, being hanged, being nominated,
+   send 5 messenger pigeons (a postie's cap), plus surviving to the end, being hanged, being nominated,
    nominating, voting, using your ghost vote, a Slayer claim, talking for 10 minutes, visiting all
-   four public buildings in a day, gifts, snacks, wishes, fan mail and games played. Then: guess three
+   four public buildings in a day, gifts, snacks, wishes and games played. Then: guess three
    characters right in your notepad by the end of a game (a deerstalker), catch eight kinds of fish (a
    trainer's cap) and get three stars at six different jobs (a mortarboard), and plenty of secrets: a
    fez, a tin foil hat, a Mad Hatter's hat, a cowboy hat, a robot helmet, a traffic cone and a

@@ -46,11 +46,6 @@ export const usePigeoned = create<{ ok: boolean | null; why: string; at: number 
 /** The host's answer to the last request to nominate: whether it reached the Storyteller, or why not. */
 export const useNominated = create<{ ok: boolean | null; why: string; at: number }>(() => ({ ok: null, why: '', at: 0 }));
 
-/** The host's answer to the last letter posted: whether it went in, and when it came. */
-export const usePosted = create<{ ok: boolean | null; at: number }>(() => ({ ok: null, at: 0 }));
-
-/** The host's answer to the last idea posted in the idea box: whether it reached the Storyteller, and when it came. */
-export const useIdeaIn = create<{ ok: boolean | null; at: number }>(() => ({ ok: null, at: 0 }));
 
 /**
  * Joining as a name that belongs to another device: waiting for the Storyteller (`ok` null), or their answer.
@@ -356,10 +351,6 @@ class ClientLink {
       usePigeoned.setState({ ok: msg.ok === true, why: typeof msg.why === 'string' ? msg.why.slice(0, 80) : '', at: Date.now() });
     } else if (msg.t === 'nominated') {
       useNominated.setState({ ok: msg.ok === true, why: typeof msg.why === 'string' ? msg.why.slice(0, 120) : '', at: Date.now() });
-    } else if (msg.t === 'posted') {
-      usePosted.setState({ ok: msg.ok === true, at: Date.now() });
-    } else if (msg.t === 'ideaIn') {
-      useIdeaIn.setState({ ok: msg.ok === true, at: Date.now() });
     } else if (msg.t === 'backup') {
       keepCopy(msg.b);
     } else if (msg.t === 'backupWanted') {
@@ -421,7 +412,7 @@ class ClientLink {
 }
 
 /** Actions worth holding for a moment while reconnecting; positions and pings just go stale. */
-const OUTBOX = new Set<ClientMessage['t']>(['vote', 'slay', 'nominate', 'withdrawNomination', 'reply', 'ack', 'town', 'give', 'rename', 'sleep', 'hold', 'letter', 'idea']);
+const OUTBOX = new Set<ClientMessage['t']>(['vote', 'slay', 'nominate', 'withdrawNomination', 'reply', 'ack', 'town', 'give', 'rename', 'sleep', 'hold']);
 /** Long enough for a reconnect, short enough that an old vote can't land on a later nomination. */
 const OUTBOX_MS = 20000;
 
@@ -453,10 +444,6 @@ export const player = {
   method: (m: ExecMethod) => clientLink.send({ t: 'method', m }),
   /** Send a messenger pigeon to someone, saying where we are. */
   pigeon: (to: string, where: string) => clientLink.send({ t: 'pigeon', to, where }),
-  /** Post a letter in someone's letterbox. */
-  letter: (to: string, text: string, signed: boolean) => clientLink.send({ t: 'letter', to, text, signed }),
-  /** Post an idea or a request for the Storyteller in the idea box. */
-  idea: (text: string) => clientLink.send({ t: 'idea', text }),
   ack: (wakeId: string) => clientLink.send({ t: 'ack', wakeId }),
   /** Anything at the casino: buying a pet, a bet, a card. */
   casino: (a: CasinoAction) => clientLink.send({ t: 'casino', a }),

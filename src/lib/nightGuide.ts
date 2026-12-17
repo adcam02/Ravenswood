@@ -40,7 +40,8 @@ export function nightRows(g: GameState, k: NightKind, showAll = false): NightRow
         return { id, special: true, holders: [], inPlay: true };
       }
       const holders = seatsWithRole(g, id);
-      const fabled = g.fabled.includes(id);
+      // (Lil' Monsta is never dealt: in the bag, the Storyteller holds its step, as for a Fabled.)
+      const fabled = g.fabled.includes(id) || (id === 'lilmonsta' && g.bag.includes(id));
       if (!holders.length && !fabled && !(showAll && g.script.roles.includes(id))) return null;
       if (!nightReminder(id, k)) return null;
       return { id, special: false, holders, inPlay: holders.length > 0 || fabled };
@@ -70,7 +71,13 @@ export function guideSteps(g: GameState): NightStep[] {
   for (const row of nightRows(g, k)) {
     let who = nightWho(g, row.id, k, row.holders.map((h) => h.seat.id));
     if (EVIL_STEPS.has(row.id)) {
-      if (players < 7 || !demons.length) continue;
+      // Under 7 players only with the Toymaker; never with the Tor (nobody knows their character). With no Demon in a
+      // seat (the Summoner's game, Lil' Monsta's) the Minions still learn each other.
+      if ((players < 7 && !g.fabled.includes('toymaker')) || g.fabled.includes('tor')) continue;
+      // A sober Poppy Grower keeps the evil team apart (its own step gives the Demon bluffs instead).
+      const poppy = g.seats.some((s) => s.roleId === 'poppygrower' && !s.reminders.some((r) => /drunk|poisoned/i.test(r.text)));
+      if (poppy) continue;
+      if (!demons.length && row.id !== 'minioninfo') continue;
       if (row.id === 'eviltogether') {
         if (!canWakeTogether(g)) continue;
         who = [...demons, ...minions];

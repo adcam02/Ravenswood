@@ -440,7 +440,7 @@ export const HATS: { id: HatId; name: string; icon: string; how: string; unlocke
   { id: 'tricorn', name: 'Pirate’s tricorn', icon: '🏴‍☠️', how: 'Catch 10 fish', unlocked: (p) => got(p, 'angler') },
   { id: 'headband', name: 'Jogger’s headband', icon: '🏃', how: 'Run a whole lap of the ring road without stopping', unlocked: (p) => got(p, 'lap') },
   { id: 'candle', name: 'Confessor’s candle', icon: '🕯️', how: 'Talk with someone through the confession booth', unlocked: (p) => got(p, 'confess') },
-  { id: 'postie', name: 'Postie’s cap', icon: '✉️', how: 'Post 5 letters', unlocked: (p) => got(p, 'postie') },
+  { id: 'postie', name: 'Postie’s cap', icon: '✉️', how: 'Send 5 messenger pigeons', unlocked: (p) => got(p, 'pigeons') },
   { id: 'propeller', name: 'Propeller beanie', icon: '🚁', how: '↑ ↑ ↓ ↓ ← → ← → B A', unlocked: (p) => got(p, 'konami'), secret: true },
   { id: 'reaper', name: 'Reaper’s hood', icon: '💀', how: 'Have a visitor in the night', unlocked: (p) => got(p, 'visited'), secret: true },
   { id: 'toadstool', name: 'Toadstool cap', icon: '🍄', how: 'Find the fairy ring', unlocked: (p) => got(p, 'fairyring'), secret: true },
@@ -532,7 +532,6 @@ export type FeatId =
   | 'angler'
   | 'lap'
   | 'confess'
-  | 'postie'
   | 'konami'
   | 'visited'
   | 'fairyring'
@@ -548,7 +547,6 @@ export type FeatId =
   | 'tourist'
   | 'generous'
   | 'regular'
-  | 'fanmail'
   | 'lucky'
   | 'peckish'
   | 'disco'
@@ -579,7 +577,6 @@ export type FeatId =
   | 'nosy'
   | 'pigeons'
   | 'bucket'
-  | 'admirer'
   | 'legend'
   | 'teacher'
   | 'moneybags'
@@ -623,8 +620,6 @@ export const FEATS: { id: FeatId; name: string; icon: string; how: string; secre
   { id: 'angler', name: 'Angler', icon: '🎣', how: 'Catch 10 fish', hat: 'tricorn' },
   { id: 'lap', name: 'Fun run', icon: '🏃', how: 'Run a whole lap of the ring road without stopping', hat: 'headband' },
   { id: 'confess', name: 'Bless me', icon: '🕯️', how: 'Talk with someone through the confession booth', hat: 'candle' },
-  { id: 'postie', name: 'Pen pal', icon: '✉️', how: 'Post 5 letters', hat: 'postie' },
-  { id: 'fanmail', name: 'Fan mail', icon: '💌', how: 'Get 3 letters in one night' },
   { id: 'konami', name: 'Old school', icon: '🎮', how: 'Enter the secret code', secret: true, hat: 'propeller' },
   { id: 'visited', name: 'A knock in the night', icon: '💀', how: 'Have a visitor in the night', secret: true, hat: 'reaper' },
   { id: 'fairyring', name: 'Away with the fairies', icon: '🍄', how: 'Find the fairy ring', secret: true, hat: 'toadstool' },
@@ -653,9 +648,8 @@ export const FEATS: { id: FeatId; name: string; icon: string; how: string; secre
   { id: 'earlybird', name: 'Early bird', icon: '🐦', how: 'Be first to the square when the bell rings' },
   { id: 'allrounder', name: 'Jack of all trades', icon: '🧰', how: 'Have a go at every job in town' },
   { id: 'nosy', name: 'Nosy neighbour', icon: '🏘️', how: 'Pop into every cottage in town' },
-  { id: 'pigeons', name: 'Pigeon fancier', icon: '🕊️', how: 'Send 5 messenger pigeons' },
+  { id: 'pigeons', name: 'Pigeon fancier', icon: '🕊️', how: 'Send 5 messenger pigeons', hat: 'postie' },
   { id: 'bucket', name: 'Thirsty work', icon: '🪣', how: 'Draw 10 buckets of water from the well' },
-  { id: 'admirer', name: 'Secret admirer', icon: '💘', how: 'Post a letter without signing it', secret: true },
   { id: 'legend', name: 'Once in a blue moon', icon: '🌙', how: 'Catch a legendary fish', secret: true },
   { id: 'teacher', name: 'Teacher’s pet', icon: '🍎', how: 'Give the Storyteller a present', secret: true },
   { id: 'moneybags', name: 'Money bags', icon: '💰', how: 'Have $100 at once' },
@@ -1016,8 +1010,6 @@ export type JobId =
   | 'clock'
   /** Step into one side of the confession booth (or back out). */
   | 'confess'
-  /** Write a letter and post it in someone's letterbox. */
-  | 'post'
   | 'takeDrink'
   | 'takeBread'
   | 'sleep'
@@ -1028,8 +1020,6 @@ export type JobId =
   | 'bouncer'
   /** Choose the song at the club's jukebox. */
   | 'jukebox'
-  /** Post an idea or a request for the Storyteller in the idea box. */
-  | 'ideas'
   /** Read the leaderboard on the tavern wall. */
   | 'leaders'
   /** Call a pie-eating contest at the tavern table, or pull up a chair at one. */

@@ -77,7 +77,8 @@ export function cleanSnapshot(raw: unknown): ProgressSnapshot {
     ghosts: count(r.ghosts),
     nights: count(r.nights),
     perfect: strings(r.perfect, 40),
-    feats: strings(r.feats, 120).filter((f) => FEATS.some((x) => x.id === f)),
+    // Pen pal went with the post office: whoever had it keeps its Postie's cap, which now comes with Pigeon fancier.
+    feats: [...new Set(strings(r.feats, 120).map((f) => (f === 'postie' ? 'pigeons' : f)))].filter((f) => FEATS.some((x) => x.id === f)),
     tally,
   };
 }
@@ -301,7 +302,7 @@ function addFeat(p: Profile, feat: string, announce: boolean): boolean {
  * could tell, or couldn't be earned at the time (the church cut the ring road off for the fun run).
  */
 const ONE_OFFS: { id: string; name: string; feats: FeatId[]; coins?: number; why?: string }[] = [
-  { id: 'xengeath:fanmail+lap', name: 'xengeath', feats: ['fanmail', 'lap'] },
+  { id: 'xengeath:fanmail+lap', name: 'xengeath', feats: ['lap'] },
   // Earned in games before profiles kept count.
   {
     id: 'xengeath:earned-before',

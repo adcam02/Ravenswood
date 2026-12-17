@@ -1075,7 +1075,7 @@
   .action-prompt {
     bottom: 160px;
   }
-  /* The letters and seating buttons in bed stay above the bedside prompt. */
+  /* The seating and other buttons in bed stay above the bedside prompt. */
   .bed-buttons {
     bottom: 214px;
   }

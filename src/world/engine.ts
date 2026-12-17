@@ -182,8 +182,6 @@ export interface WorldSeat {
   evil: boolean;
   /** Wearing the gold star for counting the sheep. */
   star: boolean;
-  /** Letters are waiting in their letterbox. */
-  mail: boolean;
   /** Dead and still has their ghost vote (their stool round the dais shows which). */
   ghostVote?: boolean;
   /** Today they've nominated someone (`by`), or been nominated (`of`): each happens once a day. */
@@ -322,10 +320,8 @@ const SIGN_TEXT: Partial<Record<Station['job'], string>> = {
   skimming: '🪨 Skim stones',
   clock: '🕰️ Keep time',
   confess: '🕯️ Confession booth',
-  post: '✉️ Post office',
   flats: '🛗 Up to the flats',
   jukebox: '🎶 Jukebox',
-  ideas: '💡 Idea box',
   shop: '🛍️ Shop',
   leaders: '🏆 Leaderboard',
   pies: '🥧 Pie contest',
@@ -681,6 +677,8 @@ export class Engine {
     game.give = () => this.give();
     game.putAway = () => this.putAway();
     game.goTo = (key) => this.goTo(key);
+    // Out to the empty square: everyone else is in bed, so nobody sees where the Storyteller went.
+    game.slipAway = () => this.me && (zoneKind(local.zone) === 'house' || zoneKind(local.zone) === 'flat') && this.goToSquareSpawn(true);
     game.takeMeetingSeat = () => this.takeMeetingSeat();
     game.previewExec = (method, spared, animal) => this.previewExecution(method, spared, animal);
     game.jobDone = (r) => (this.bedGame ? this.finishBedGame(r) : this.finishJob(r));
@@ -769,7 +767,7 @@ export class Engine {
     clubMusic.setLevel(0, false);
     for (const s of this.signs) s.el.remove();
     for (const k of ['interact', 'sip', 'give', 'putAway', 'takeMeetingSeat', 'calledToStool', 'jobCancel'] as const) game[k] = () => {};
-    game.emote = game.goTo = game.jobDone = game.sheepDone = game.bedGame = game.domain = () => {};
+    game.emote = game.goTo = game.slipAway = game.jobDone = game.sheepDone = game.bedGame = game.domain = () => {};
     this.ro.disconnect();
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('pagehide', this.rememberPlace);
@@ -892,7 +890,6 @@ export class Engine {
       label = `Everyone to the square · ${here} of ${v.seats.length} seated`;
     }
     this.town.setGraves(v.seats.filter((s) => s.dead).map((s) => ({ name: s.name, grave: s.look?.grave ?? null, epitaph: s.look?.epitaph ?? '', statue: s.look && { animal: s.look.animal, hat: s.look.hat } })));
-    this.town.setPost(v.seats.map((s) => s.name), v.seats.map((s) => s.mail));
     this.town.setMeeting({
       n: v.seats.length,
       active: meeting,
@@ -1919,11 +1916,6 @@ export class Engine {
       this.pieTable(v);
     } else if (s.job === 'gallery') {
       ui.open({ kind: 'gallery' });
-    } else if (s.job === 'ideas') {
-      ui.open({ kind: v?.mode === 'st' ? 'ideas' : 'idea' });
-    } else if (s.job === 'post') {
-      if (v?.mode !== 'player') this.me.bubble('Only players post letters', 2000);
-      else ui.open({ kind: 'letter' });
     } else if (s.job === 'confess') {
       if (this.booth) return this.leaveBooth();
       const who = this.boothTaken(s);
@@ -2040,7 +2032,7 @@ export class Engine {
       // Who drew each, for the frame's plate (in our own flat, from what we've kept, so a new frame has it too).
       artBy: shown?.mine ? Object.fromEntries((useClient.getState().priv?.gallery?.saved ?? []).map((a) => [a.id, a.by ?? shown.name])) : shown?.artBy,
     });
-    // At night it's somebody's bedroom (the letters and the music in bed go by the place's name).
+    // At night it's somebody's bedroom (the bed buttons and the music in bed go by the place's name).
     const night = Boolean(v?.started && v.phase === 'night');
     const sleeper = v?.seats.find((s) => this.homeOf(s.id) === local.zone);
     const mine = Boolean(shown?.mine) || (sleeper !== undefined && sleeper.id === v?.mySeatId);
@@ -2870,8 +2862,7 @@ export class Engine {
       else if (best.job === 'bouncer' && performance.now() < this.bouncerBusy) {
         label = 'Big Moo is thinking it over…';
         locked = true;
-      } else if (best.job === 'ideas' && v.mode === 'st') label = 'Read the ideas';
-      else if (best.job === 'blackjack' || best.job === 'poker' || best.job === 'roulette' || best.job === 'slots') {
+      } else if (best.job === 'blackjack' || best.job === 'poker' || best.job === 'roulette' || best.job === 'slots') {
         const cv = v.mode === 'preview' ? null : casinoNow(v.mode);
         const there = cv ? sittingAt(cv, best.job, Number(best.id.split('-')[1])) : null;
         if (there && !there.mine) {

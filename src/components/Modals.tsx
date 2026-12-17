@@ -19,13 +19,12 @@ import { askForNotifications, notificationsSupported } from '../lib/notify';
 import { ScriptModal } from './ScriptPicker';
 import { SlayerModal } from './Slayer';
 import { NominateModal } from './Nominate';
-import { ReadLettersModal, SeatingModal, WriteLetterModal } from './Letters';
+import { SeatingModal } from './BedButtons';
 import { AwardsModal } from './Awards';
 import { PigeonModal } from './Pigeon';
 import { ProfilesModal } from './Profiles';
 import { JukeboxModal } from './Club';
 import { LeadersModal } from './Leaders';
-import { IdeaModal, IdeasModal } from './Ideas';
 import { ArtBookModal, GalleryModal } from './Gallery';
 import { StatsModal } from './Stats';
 import { EndGameSetting, RecapModal } from './GameOver';
@@ -74,10 +73,6 @@ export function Modals() {
       return <NominateModal />;
     case 'recap':
       return <RecapModal />;
-    case 'letter':
-      return <WriteLetterModal />;
-    case 'letters':
-      return <ReadLettersModal />;
     case 'seating':
       return <SeatingModal />;
     case 'awards':
@@ -92,10 +87,6 @@ export function Modals() {
       return <JukeboxModal />;
     case 'leaders':
       return <LeadersModal />;
-    case 'idea':
-      return <IdeaModal />;
-    case 'ideas':
-      return <IdeasModal />;
     case 'gallery':
       return <GalleryModal />;
     case 'artbook':

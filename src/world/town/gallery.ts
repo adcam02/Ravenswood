@@ -23,9 +23,9 @@ export interface GalleryPiece {
 }
 
 /**
- * The gallery by the post office: an open-air picture board under a little shingled roof, with the night's drawings
+ * The gallery north-east of the square: an open-air picture board under a little shingled roof, with the night's drawings
  * hung on it in frames. The frames and pictures are one picture over the board's front, drawn again only when
- * something on it changes (like the post office's letterboxes).
+ * something on it changes.
  */
 export function galleryStand() {
   const holder = new THREE.Group();

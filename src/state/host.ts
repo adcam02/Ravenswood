@@ -8,6 +8,7 @@ import {
   tooFewFor,
   type Alignment,
   type Script,
+  UNDEALT,
 } from '../data';
 import { loadJSON, roomCode, saveJSON, shuffle, uid } from '../lib/util';
 import { drawMethod, isExecMethod, offerMethods, VOTE_MS } from '../game/execution';
@@ -41,7 +42,6 @@ import type {
   GameEnd,
   GameState,
   GrimoireSnapshot,
-  Letter,
   Nomination,
   NominationRequest,
   Pigeon,
@@ -105,7 +105,6 @@ function freshGame(prev?: GameState, keepPlayers = true): GameState {
     dayTimer: null,
     town: prev?.town ?? emptyTown(),
     nightDeaths: [],
-    letters: [],
     pigeons: [],
     slayer: [],
     deaths: [],
@@ -129,7 +128,8 @@ function loadGame(): GameState | null {
   g.townHall ??= null;
   g.nomRequests ??= [];
   g.nightDeaths ??= [];
-  g.letters ??= [];
+  // (Games saved before the post office closed still carry their letters: they go.)
+  delete (g as { letters?: unknown }).letters;
   g.pigeons ??= [];
   g.slayer ??= [];
   // A game saved before deaths were logged: those already dead are noted without a day.
@@ -236,7 +236,6 @@ export function toPublic(g: GameState, online: Set<string>): PublicState {
         alignment: g.grimoireRevealed ? seatAlignment(s) : null,
         look: s.look,
         star: s.star ?? null,
-        mail: (g.letters ?? []).some((l) => l.to === s.id && l.night > g.day) || undefined,
       };
     }),
     fabled: g.fabled,
@@ -420,34 +419,110 @@ function demonPass(g: GameState, demons: Seat[]): WinCheck['pass'] {
 }
 
 /**
- * Whether the grimoire says the game is over, for the Storyteller to confirm: every Demon dead (good wins), the
- * Goblin executed today (evil wins, if they claimed), or only two players left alive with the Demon among them (evil
- * wins). `key` changes whenever the reason does, so "not yet" holds until something moves on (a Scarlet Woman or a
+ * Whether the grimoire says the game is over, for the Storyteller to confirm: every Demon dead (good wins, unless the
+ * Scarlet Woman takes over or both Twins live), the Saint, the Atheist, the Goblin or the good Twin executed, a day
+ * with no execution under the Vortox (or with 3 alive and the Mayor), the Leviathan's day 5, or only two players left
+ * alive with the Demon among them (evil wins); the Heretic turns any of these round. `key` changes whenever the reason does, so "not yet" holds until something moves on (a Scarlet Woman or a
  * starpass makes a new Demon, say). A Demon killed tonight that could hand on says who could take over.
  */
 export function winCheck(g: GameState): WinCheck | null {
   if (g.ended || !underway(g)) return null;
+  const c = gameEndCheck(g);
+  // The Heretic turns any ending round: whoever wins, loses.
+  const heretic = g.seats.find((s) => s.roleId === 'heretic');
+  if (c && heretic && sober(heretic, 'heretic')) {
+    const winner = c.winner === 'good' ? 'evil' : 'good';
+    return { ...c, winner, key: `${c.key}:heretic`, note: `${c.note ? `${c.note} ` : ''}But the Heretic (${seatName(g, heretic.id)}) is in play: whoever wins, loses, so ${winner} wins instead.`, pass: undefined };
+  }
+  return c;
+}
+
+/** Has this character and its ability works, as far as the grimoire's tokens say (not drunk or poisoned). */
+function sober(s: Seat, roleId: string): boolean {
+  if (s.roleId !== roleId) return false;
+  if (s.reminders.some((r) => /sober/i.test(r.text))) return true;
+  return !s.reminders.some((r) => /\b(poisoned|drunk)\b/i.test(r.text) && !['is the drunk', 'everyone is drunk'].includes(r.text.toLowerCase()));
+}
+
+function gameEndCheck(g: GameState): WinCheck | null {
   const players = g.seats.filter((s) => s.roleId && !isTraveller(s.roleId));
   const demons = players.filter((s) => getRole(s.roleId)?.team === 'demon');
-  if (!demons.length) return null;
   const living = players.filter((s) => !s.dead);
-  if (demons.every((s) => s.dead)) {
+  const alive = (roleId: string) => g.seats.find((s) => !s.dead && sober(s, roleId));
+  const good = (s: Seat) => seatAlignment(s) === 'good';
+  // Today's execution: by day, any who died of it or survived it; by night, the day just gone's.
+  const hanged =
+    g.phase === 'day'
+      ? [...g.deaths.filter((d) => d.how === 'executed' && d.day === g.day && d.phase === 'day').map((d) => d.seatId), ...(g.execution?.survives ? [g.execution.seatId] : [])]
+      : g.executedLast && g.executedLast.day === g.day - 1
+        ? [g.executedLast.seatId]
+        : [];
+  const diedOfIt = (id: string) => g.deaths.some((d) => d.seatId === id && d.how === 'executed' && d.day === (g.phase === 'day' ? g.day : g.day - 1));
+  const hangedSeat = (roleId: string) => g.seats.find((s) => hanged.includes(s.id) && s.roleId === roleId);
+
+  // The Atheist executed: good wins (there is no Demon to kill).
+  const atheist = hangedSeat('atheist');
+  if (atheist) return { winner: 'good', reason: 'The Atheist was executed', key: `good:atheist:${g.day}`, note: 'With the Atheist in play the Storyteller may break the rules, but an executed Atheist means good wins, even if they were dead.' };
+  // The Saint dies by execution: their team loses.
+  const saint = g.seats.find((s) => hanged.includes(s.id) && diedOfIt(s.id) && s.roleId === 'saint');
+  if (saint) return { winner: 'evil', reason: 'The Saint died by execution', key: `evil:saint:${saint.id}`, note: sober(saint, 'saint') ? undefined : 'The Saint was drunk or poisoned, so their ability may not have worked: you decide.' };
+  // The good Twin executed: evil wins.
+  const twin = g.seats.find((s) => s.roleId === 'eviltwin');
+  const goodTwin = twin && g.seats.find((s) => s.reminders.some((r) => r.roleId === 'eviltwin' && r.text === 'Twin') && s.id !== twin.id && good(s));
+  if (twin && goodTwin && hanged.includes(goodTwin.id) && sober(twin, 'eviltwin')) return { winner: 'evil', reason: 'The Evil Twin’s good twin was executed', key: `evil:twin:${goodTwin.id}` };
+  // The Leviathan: a second good player executed, or day 5 over.
+  if (alive('leviathan')) {
+    const goodHanged = [...new Set(g.deaths.filter((d) => d.how === 'executed').map((d) => d.seatId))].filter((id) => {
+      const s = g.seats.find((x) => x.id === id);
+      return s && good(s);
+    });
+    if (goodHanged.length > 1) return { winner: 'evil', reason: 'More than 1 good player has been executed with the Leviathan in play', key: `evil:leviathan:${goodHanged.length}` };
+    // (Night 6 comes after day 5.)
+    if (g.day > 5) return { winner: 'evil', reason: 'Day 5 is over and the Leviathan lives', key: `evil:leviathan:day5` };
+  }
+
+  if (demons.length && demons.every((s) => s.dead)) {
     const name = demons.length === 1 ? `The ${getRole(demons[0].roleId)?.name ?? 'Demon'}` : 'The Demon';
+    // The Scarlet Woman takes over with 5 or more alive (counting the Demon as it died; Travellers don't count).
+    const sw = living.find((s) => sober(s, 'scarletwoman'));
+    if (sw && living.length + 1 >= 5) {
+      const d = demons.find((x) => g.deaths.some((r) => r.seatId === x.id)) ?? demons[0];
+      return {
+        winner: 'good',
+        reason: `${name} is dead`,
+        key: `good:sw:${demons.map((x) => x.id).join()}`,
+        note: `The Scarlet Woman (${seatName(g, sw.id)}) becomes the ${getRole(d.roleId)?.name ?? 'Demon'} straight away, with ${living.length + 1} alive when it died, and the game goes on.`,
+        pass: { roleId: d.roleId!, seatIds: [sw.id] },
+      };
+    }
+    // Good can't win while both Twins live.
+    if (twin && goodTwin && !twin.dead && !goodTwin.dead && sober(twin, 'eviltwin')) return null;
     const pass = demonPass(g, demons);
+    const mastermind = demons.some((d) => hanged.includes(d.id)) ? alive('mastermind') : undefined;
     const note =
       pass?.roleId === 'imp'
         ? 'If the Imp chose itself tonight, a living Minion becomes the Imp and the game goes on. Who?'
         : pass?.roleId === 'fanggu'
           ? 'If the Fang Gu chose an Outsider tonight, the Fang Gu dies instead and they become an evil Fang Gu. Who?'
-          : undefined;
+          : mastermind
+            ? `The Mastermind (${seatName(g, mastermind.id)}) is alive: play goes on for 1 more day. If a player is executed then, their team loses; if nobody is, evil wins.`
+            : undefined;
     return { winner: 'good', reason: `${name} is dead`, key: `good:${demons.map((d) => d.id).join()}`, note, pass };
   }
+  if (!demons.length) return null;
+
+  // A day with no execution: the Vortox's evil wins; with just 3 alive, the Mayor's good wins.
+  if (g.phase === 'night' && g.day > 1 && !hanged.length) {
+    if (alive('vortox')) return { winner: 'evil', reason: 'Nobody was executed today with the Vortox in play', key: `evil:vortox:${g.day}` };
+    const mayor = alive('mayor');
+    if (mayor && g.seats.filter((s) => s.roleId && !s.dead).length === 3)
+      return { winner: 'good', reason: 'Only 3 players live and nobody was executed today', key: `good:mayor:${g.day}`, note: `${seatName(g, mayor.id)} is the Mayor, so good wins.` };
+  }
+
   // The Goblin's team wins if they claimed to be the Goblin when nominated (the Storyteller marks it with the Claimed
   // reminder) and are executed that day. Executed is enough: one who survives the hanging (the Devil's Advocate's
-  // choice, say) still counts. (Today's execution is cleared at each change of phase.)
-  const hanged = g.phase === 'day' ? g.deaths.filter((d) => d.how === 'executed' && d.day === g.day && d.phase === 'day').map((d) => d.seatId) : [];
-  if (g.phase === 'day' && g.execution?.survives) hanged.push(g.execution.seatId);
-  const goblin = g.seats.find((s) => s.roleId === 'goblin' && hanged.includes(s.id) && s.reminders.some((r) => r.roleId === 'goblin' && r.text === 'Claimed'));
+  // choice, say) still counts.
+  const goblin = g.phase === 'day' && g.seats.find((s) => s.roleId === 'goblin' && hanged.includes(s.id) && s.reminders.some((r) => r.roleId === 'goblin' && r.text === 'Claimed'));
   if (goblin) {
     return {
       winner: 'evil',
@@ -513,7 +588,6 @@ export function toPrivate(g: GameState, playerId: string): PrivateState {
     wakeSeen: awake?.seen ?? false,
     log: g.wakes.filter((w) => w.to.includes(seat.id)).map(forSeat),
     replies: g.replies.filter((r) => r.seatId === seat.id),
-    letters: (g.letters ?? []).filter((l) => l.to === seat.id && l.night <= g.day).map(({ id, name, text, night, at }) => ({ id, name, text, night, at })),
     pigeons: recentPigeons(g)
       .filter((p) => p.to === seat.id)
       .map(({ id, name, where, at }) => ({ id, name, where, at })),
@@ -577,12 +651,6 @@ const PIGEON_SHOWN_MS = 60000;
 export const PIGEON_REST_MS = 20000;
 const recentPigeons = (g: GameState): Pigeon[] => (g.pigeons ?? []).filter((p) => Date.now() - p.at < PIGEON_SHOWN_MS);
 
-/** A letter's longest, and how many a player can post in a day. */
-export const LETTER_MAX = 600;
-export const LETTERS_PER_DAY = 8;
-/** The oldest go once a game has this many. */
-const LETTERS_KEPT = 300;
-
 function votingOrder(seats: Seat[], nomineeId: string): string[] {
   const i = seats.findIndex((s) => s.id === nomineeId);
   const n = seats.length;
@@ -591,6 +659,49 @@ function votingOrder(seats: Seat[], nomineeId: string): string[] {
 
 function pickRandom<T>(list: T[]): T | null {
   return list.length ? list[Math.floor(Math.random() * list.length)] : null;
+}
+
+/**
+ * After a random deal, what some setup characters ask for: the Marionette sits next to the Demon, the Lord of
+ * Typhon's evil team sits in a line with it in the middle, the Bounty Hunter's one evil Townsfolk, and one of the
+ * extra Village Idiots is drunk. (Tokens move between seats; the players stay where they are.)
+ */
+function arrangeSetup(seats: Seat[]) {
+  const n = seats.length;
+  if (n < 3) return;
+  const team = (s: Seat) => getRole(s.roleId)?.team;
+  const at = (i: number) => seats[((i % n) + n) % n];
+  const swapTokens = (a: Seat, b: Seat) => ([a.roleId, b.roleId] = [b.roleId, a.roleId]);
+  const typhon = seats.find((s) => s.roleId === 'lordoftyphon');
+  if (typhon) {
+    // The Minions either side of it, outwards, alternating.
+    const i = seats.indexOf(typhon);
+    const minions = seats.filter((s) => team(s) === 'minion');
+    const spots = Array.from({ length: minions.length }, (_, k) => at(k % 2 === 0 ? i - 1 - Math.floor(k / 2) : i + 1 + Math.floor(k / 2)));
+    for (const spot of spots) {
+      const from = team(spot) === 'minion' ? null : seats.find((s) => team(s) === 'minion' && !spots.includes(s));
+      if (from) swapTokens(spot, from);
+    }
+    // A Marionette must still sit right next to it.
+    const m = spots.find((s) => s.roleId === 'marionette');
+    if (m && !spots.slice(0, 2).includes(m)) swapTokens(m, spots[0]);
+  }
+  const marionette = seats.find((s) => s.roleId === 'marionette');
+  const demon = seats.find((s) => team(s) === 'demon');
+  if (marionette && demon && !typhon) {
+    const i = seats.indexOf(demon);
+    const next = [at(i - 1), at(i + 1)];
+    if (!next.includes(marionette)) swapTokens(marionette, next[Math.floor(Math.random() * 2)]);
+  }
+  if (seats.some((s) => s.roleId === 'bountyhunter')) {
+    const tf = pickRandom(seats.filter((s) => team(s) === 'townsfolk' && s.roleId !== 'bountyhunter'));
+    if (tf) tf.alignment = 'evil';
+  }
+  const idiots = seats.filter((s) => s.roleId === 'villageidiot');
+  if (idiots.length > 1) {
+    const drunk = pickRandom(idiots);
+    if (drunk) drunk.reminders.push({ id: uid(), roleId: 'villageidiot', text: 'Drunk' });
+  }
 }
 
 /** The Drunk, Lunatic and Marionette are told they are something else. */
@@ -1114,13 +1225,15 @@ export const st = {
     update((g) => {
       if (g.bag.some((id) => tooFewFor(id, setupPlayers(g)))) return;
       const seats = g.seats.filter((s) => !isTraveller(s.roleId));
-      const bag = shuffle(g.bag).slice(0, seats.length);
+      // (Lil' Monsta stays with the Storyteller: a Minion babysits it.)
+      const bag = shuffle(g.bag.filter((id) => !UNDEALT.has(id))).slice(0, seats.length);
       seats.forEach((s, i) => {
         s.roleId = bag[i] ?? null;
         s.shownRoleId = null;
         s.alignment = null;
         s.reminders = [];
       });
+      arrangeSetup(seats);
       for (const s of seats) if (s.roleId && NEEDS_SHOWN.has(s.roleId)) s.shownRoleId = suggestShown(g, s);
     });
   },
@@ -1163,11 +1276,15 @@ export const st = {
       if (g.phase === phase) return;
       // Dawn: the night's deaths, for everyone to watch before they gather (worked out while it's still night).
       g.dawn = phase === 'day' && g.phase === 'night' && !g.ended ? dawnReel(g) : null;
+      // (The day's execution, kept for the night's rules even if they survived it.)
+      if (phase === 'night' && g.phase === 'day') g.executedLast = g.execution ? { seatId: g.execution.seatId, day: g.day, survived: Boolean(g.execution.survives) } : null;
       if (phase === 'night' && g.phase === 'day') g.day += 1;
       g.phase = phase;
       g.nomination = null;
       g.marked = null;
       g.nightDone = [];
+      g.visiting = null;
+      g.purgatory = null;
       g.townHall = null;
       g.nightDeaths = [];
       g.execution = null;
@@ -1227,6 +1344,17 @@ export const st = {
     update((g) => {
       if (done === g.nightDone.includes(key)) return;
       g.nightDone = done ? [...g.nightDone, key] : g.nightDone.filter((k) => k !== key);
+    });
+  },
+  /** At the bedside for this night step (questions for it go out now), or nowhere in particular. */
+  setVisiting(key: string | null) {
+    update((g) => void (g.visiting = key));
+  },
+  /** Finished the night order and slipped away to wait before dawn (or back out of it). */
+  setPurgatory(on: boolean) {
+    update((g) => {
+      g.purgatory = on ? (g.purgatory ?? Date.now()) : null;
+      if (on) g.visiting = null;
     });
   },
 
@@ -1526,6 +1654,23 @@ export const st = {
   dismissWin(key: string) {
     update((g) => void (g.winDismissed = key));
   },
+  /** A rule trigger answered (or waved off): it isn't asked again. */
+  triggerDone(key: string) {
+    update((g) => void (g.triggersDone = [...(g.triggersDone ?? []), key].slice(-200)));
+  },
+  /** Today's execution doesn't kill after all (the Fool, the Devil's Advocate, a Tea Lady's neighbour): they live. */
+  survivesExecution(id: string) {
+    update((g) => {
+      const s = seatOf(g, id);
+      if (!s) return;
+      if (s.dead) {
+        s.dead = false;
+        s.ghostVote = true;
+        revived(g, id);
+      }
+      if (g.execution?.seatId === id) g.execution.survives = true;
+    });
+  },
   /** What came of a Slayer claim: the chosen player dies, or nothing happens. */
   settleSlayer(id: string, kill: boolean) {
     update((g) => {
@@ -1676,23 +1821,6 @@ export const st = {
       // The way they do it is only for show: a move they haven't bought is the crossbow.
       const how = isSlayMove(move) && ownsSlay(move, profileOf({ player: playerId })?.items) ? move : 'crossbow';
       update((g) => void g.slayer.push({ id, by: s.id, target: target.id, at: Date.now(), result: 'pending', real, day: g.day, move: how }));
-    },
-    /**
-     * A letter posted in someone's letterbox. By day only, to another seat, a few a day each, and kept short; it
-     * arrives that night. Unsigned letters keep the writer's seat with the game (the Storyteller's) but never send it on.
-     */
-    letter(playerId: string, to: string, text: string, signed: boolean): boolean {
-      const g = hostGame();
-      const s = g.seats.find((x) => x.playerId === playerId);
-      const clean = text.replace(/\r/g, '').trim().slice(0, LETTER_MAX);
-      if (!s || !clean || to === s.id || !seatOf(g, to) || g.phase !== 'day' || g.ended) return false;
-      const today = (g.letters ?? []).filter((l) => l.from === s.id && l.night === g.day + 1).length;
-      if (today >= LETTERS_PER_DAY) return false;
-      const letter: Letter = { id: uid(), from: s.id, to, name: signed ? s.name || 'Someone' : null, text: clean, night: g.day + 1, at: Date.now() };
-      update((g) => {
-        g.letters = [...(g.letters ?? []), letter].slice(-LETTERS_KEPT);
-      });
-      return true;
     },
     /**
      * A messenger pigeon to another player, saying who wants to speak to them and where they are. By day only, to

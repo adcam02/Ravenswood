@@ -356,13 +356,67 @@ function setupDeltas(role: Role): { team: 'townsfolk' | 'outsider' | 'minion'; d
   return { team, deltas: [...new Set([m[1], m[2]].filter(Boolean).map(signed))] };
 }
 
+/** Outsiders anywhere from `less` fewer to `more` more (Townsfolk making up the difference). */
+const outsiderRange = (o: Composition, less: number, more: number): Composition[] =>
+  Array.from({ length: less + more + 1 }, (_, i) => i - less).map((d) => ({ ...o, outsider: o.outsider + d, townsfolk: o.townsfolk - d }));
+
+/**
+ * Setup brackets that aren't a plain "+2 Outsiders", worked out by hand: what each does to a set of counts (one or
+ * several options).
+ */
+const SPECIAL_SETUP: Record<string, (o: Composition) => Composition[]> = {
+  // [No Demon]: a Townsfolk in the Demon's place; on the 3rd night the Summoner makes one.
+  summoner: (o) => [{ ...o, demon: o.demon - 1, townsfolk: o.townsfolk + 1 }],
+  // [+1 Minion]: Lil' Monsta isn't dealt to anyone (the Storyteller keeps it; a Minion babysits it), so the extra
+  // Minion takes the Demon's seat rather than a Townsfolk's.
+  lilmonsta: (o) => [{ ...o, minion: o.minion + 1 }],
+  // [Most players are Legion]: more than half the players are Legion, with no Minions.
+  legion: (o) => {
+    const n = o.townsfolk + o.outsider + o.minion + o.demon;
+    const legion = Math.floor(n / 2) + 1;
+    const outsider = Math.max(0, Math.min(o.outsider, n - legion));
+    return [{ townsfolk: n - legion - outsider, outsider, minion: 0, demon: legion }];
+  },
+  // [You choose which players are which Minions. -? to +? Outsiders]: no Minions in the bag (the Kazali makes them
+  // on the first night, from good players), and the Outsiders can change.
+  kazali: (o) => outsiderRange({ ...o, minion: 0, townsfolk: o.townsfolk + o.minion }, 2, 2),
+  // [Evil characters are in a line. You are in the middle. +1 Minion. -? to +? Outsiders]
+  lordoftyphon: (o) => outsiderRange({ ...o, minion: o.minion + 1, townsfolk: o.townsfolk - 1 }, 2, 2),
+  // [X Outsiders]: as many Outsiders as the night the Xaan strikes.
+  xaan: (o) => [1, 2, 3, 4].map((x) => ({ ...o, outsider: x, townsfolk: o.townsfolk + o.outsider - x })),
+  // [+the Damsel]: the Damsel is in play, as one of the Outsiders or an extra one.
+  huntsman: (o) => outsiderRange(o, 0, 1),
+};
+
+/** Characters that need another in the bag with them: the Huntsman's Damsel, the Choirboy's King. */
+export const SETUP_NEEDS: Record<string, string> = { huntsman: 'damsel', choirboy: 'king' };
+
+/** Tokens that go in the bag but aren't handed to anyone: the Storyteller keeps Lil' Monsta for its babysitter. */
+export const UNDEALT = new Set(['lilmonsta']);
+
+/** What the bag still needs for its setup characters (the Huntsman without the Damsel), as sentences. */
+export function setupMissing(bag: string[]): string[] {
+  const out: string[] = [];
+  for (const [id, need] of Object.entries(SETUP_NEEDS)) {
+    if (bag.includes(id) && !bag.includes(need)) out.push(`The ${getRole(id)?.name} needs the ${getRole(need)?.name} in the bag too.`);
+  }
+  if (bag.includes('atheist') && bag.some((id) => ['minion', 'demon'].includes(getRole(id)?.team ?? ''))) out.push('With the Atheist in play there are no evil characters.');
+  return out;
+}
+
 /**
  * Every set of counts the setup brackets allow (the Godfather's [-1 or +1 Outsider] gives two), leaving out any
  * that would need fewer than none of something.
  */
 export function compositionOptions(base: Composition, roleIds: string[]): Composition[] {
   let options = [{ ...base }];
-  for (const id of new Set(roleIds)) {
+  const ids = new Set(roleIds);
+  for (const id of ids) {
+    const special = SPECIAL_SETUP[id];
+    if (special) {
+      options = options.flatMap(special);
+      continue;
+    }
     const role = getRole(id);
     const change = role && setupDeltas(role);
     if (!change) continue;
@@ -375,14 +429,16 @@ export function compositionOptions(base: Composition, roleIds: string[]): Compos
       }),
     );
   }
+  // [No evil characters]: everyone is good (last, as it undoes the evil counts whatever else changed them).
+  if (ids.has('atheist')) options = options.map((o) => ({ townsfolk: o.townsfolk + o.minion + o.demon, outsider: o.outsider, minion: 0, demon: 0 }));
   const seen = new Set<string>();
   const unique = options.filter((o) => {
-    const key = `${o.townsfolk},${o.outsider},${o.minion}`;
+    const key = `${o.townsfolk},${o.outsider},${o.minion},${o.demon}`;
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
   });
-  const possible = unique.filter((o) => o.townsfolk >= 0 && o.outsider >= 0 && o.minion >= 0);
+  const possible = unique.filter((o) => o.townsfolk >= 0 && o.outsider >= 0 && o.minion >= 0 && o.demon >= 0);
   return possible.length ? possible : unique;
 }
 

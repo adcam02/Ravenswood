@@ -150,14 +150,13 @@ export function setMyHotbar(slots: string[]) {
 }
 
 /** Running counts toward achievements, and the count each needs. */
-export type TallyKey = 'fish' | 'kinds' | 'wishes' | 'snacks' | 'votes' | 'letters' | 'games' | 'talk' | 'gifts' | 'cottages' | 'pigeons' | 'buckets' | 'jobs' | 'flowers' | 'seats';
+export type TallyKey = 'fish' | 'kinds' | 'wishes' | 'snacks' | 'votes' | 'games' | 'talk' | 'gifts' | 'cottages' | 'pigeons' | 'buckets' | 'jobs' | 'flowers' | 'seats';
 const GOALS: Record<TallyKey, [number, FeatId]> = {
   fish: [10, 'angler'],
   kinds: [8, 'trainer'],
   wishes: [10, 'lucky'],
   snacks: [20, 'peckish'],
   votes: [10, 'voter'],
-  letters: [5, 'postie'],
   games: [5, 'regular'],
   talk: [600, 'chatterbox'],
   gifts: [5, 'generous'],

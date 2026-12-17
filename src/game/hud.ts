@@ -110,6 +110,8 @@ export const game = {
   putAway: () => {},
   /** Storyteller: float over to someone. */
   goTo: (_key: string) => {},
+  /** Storyteller: slip away from the last bedside of the night, out of everyone's sight. */
+  slipAway: () => {},
   /** Storyteller: watch an execution on your own screen only, on a stand-in animal (false if it can't play now). */
   previewExec: (_method: ExecMethod, _spared: boolean, _animal: AnimalId): boolean => false,
   /** Walk (well, hop) to your own stool at the town meeting. */

@@ -8,11 +8,14 @@ import {
   genericIcon,
   getRole,
   rolesByTeam,
+  setupMissing,
   setupNote,
+  SETUP_NEEDS,
   TEAM_LABEL,
   TEAM_SINGULAR,
   tooFewFor,
   MIN_PLAYERS,
+  UNDEALT,
   type Team,
 } from '../data';
 import { shuffle } from '../lib/util';
@@ -77,6 +80,7 @@ function Fill() {
   const counts: Record<string, number> = {};
   for (const id of g.bag) counts[id] = (counts[id] ?? 0) + 1;
   const notes = [...new Set(g.bag)].map((id) => getRole(id)).filter((r) => r && setupNote(r));
+  const missing = setupMissing(g.bag);
   const disguised = [...new Set(g.bag)].filter((id) => DISGUISED[id]).map((id) => getRole(id)!);
   const byTeam = rolesByTeam(g.script.roles);
   // Characters kept out of games this small (the Fang Gu with 6 or fewer): greyed out, with the reason.
@@ -137,8 +141,13 @@ function Fill() {
         </div>
       </div>
       <SmallGame />
-      {notes.length + disguised.length + small.length > 0 && (
+      {notes.length + disguised.length + small.length + missing.length > 0 && (
         <div className="setup-notes">
+          {missing.map((m) => (
+            <span key={m} className="setup-note bag-warn">
+              {m}
+            </span>
+          ))}
           {small.map((id) => (
             <span key={id} className="setup-note">
               <Token roleId={id} label={false} /> <b>{getRole(id)?.name}</b> stays out of games with {MIN_PLAYERS[id] - 1} or fewer players, so
@@ -191,20 +200,47 @@ export function randomBag() {
   const players = setupPlayers(g);
   const base = composition(players);
   if (!base) return;
-  // Never anything kept out of a game this small (the Fang Gu with 6 or fewer).
-  const byTeam = rolesByTeam(g.script.roles.filter((id) => !tooFewFor(id, players)));
+  // Never anything kept out of a game this small (the Fang Gu with 6 or fewer), and never the Atheist by chance:
+  // a game with no evil at all is the Storyteller's own choice.
+  const byTeam = rolesByTeam(g.script.roles.filter((id) => !tooFewFor(id, players) && id !== 'atheist'));
+  const count = (bag: string[], team: string) => bag.filter((x) => getRole(x)?.team === team).length;
   if (!byTeam.demon.length) ui.toast('This script has no Demon for a game this small, so the bag has none: choose one yourself.', 'info');
-  for (let attempt = 0; attempt < 30; attempt++) {
+  for (let attempt = 0; attempt < 40; attempt++) {
     const bag: string[] = [];
     const demon = shuffle(byTeam.demon)[0];
     if (demon) bag.push(demon.id);
-    bag.push(...shuffle(byTeam.minion).slice(0, base.minion).map((r) => r.id));
+    // The Demon's own bracket first (the Kazali's no Minions, Lil' Monsta's extra one, Legion's many).
+    const withDemon = shuffle(compositionOptions(base, bag))[0];
+    bag.push(...shuffle(byTeam.minion).slice(0, withDemon.minion).map((r) => r.id));
+    // The Summoner stands in for the Demon.
+    if (bag.includes('summoner') && demon) bag.splice(bag.indexOf(demon.id), 1);
     // Where a bracket gives a choice (the Godfather's -1 or +1 Outsider), either way that the script can fill.
-    const target = shuffle(compositionOptions(base, bag)).find((o) => o.outsider >= 0 && o.outsider <= byTeam.outsider.length);
+    const target = shuffle(compositionOptions(base, bag)).find((o) => o.outsider >= 0 && o.outsider <= byTeam.outsider.length && o.minion === count(bag, 'minion'));
     if (!target) continue;
+    // More of the Demon where it says so (Legion).
+    while (demon && bag.includes(demon.id) && canDuplicate(demon) && count(bag, 'demon') < target.demon) bag.push(demon.id);
     bag.push(...shuffle(byTeam.outsider).slice(0, target.outsider).map((r) => r.id));
     const t2 = adjustedComposition(base, bag, { outsider: target.outsider });
     bag.push(...shuffle(byTeam.townsfolk).slice(0, t2.townsfolk).map((r) => r.id));
+    // A character that needs another (the Huntsman's Damsel, the Choirboy's King) takes a Townsfolk's place for it.
+    for (const [id, need] of Object.entries(SETUP_NEEDS)) {
+      if (!bag.includes(id) || bag.includes(need)) continue;
+      if (!g.script.roles.includes(need)) {
+        bag.splice(bag.indexOf(id), 1, ...shuffle(byTeam.townsfolk.map((r) => r.id).filter((x) => !bag.includes(x))).slice(0, 1));
+        continue;
+      }
+      const swap = shuffle(bag.filter((x) => getRole(x)?.team === 'townsfolk' && x !== id && !Object.keys(SETUP_NEEDS).includes(x)))[0];
+      if (swap) bag.splice(bag.indexOf(swap), 1, need);
+    }
+    // (The Damsel added for the Huntsman may leave one Outsider too many: one back for a Townsfolk.)
+    const final = adjustedComposition(base, bag, { outsider: count(bag, 'outsider') });
+    while (count(bag, 'outsider') > final.outsider) {
+      const out = shuffle(bag.filter((x) => getRole(x)?.team === 'outsider' && !Object.values(SETUP_NEEDS).includes(x)))[0];
+      const tf = shuffle(byTeam.townsfolk.map((r) => r.id).filter((x) => !bag.includes(x)))[0];
+      if (!out || !tf) break;
+      bag.splice(bag.indexOf(out), 1, tf);
+    }
+    if (setupMissing(bag).length) continue;
     st.setBag(bag);
     return;
   }
@@ -288,7 +324,8 @@ function swapOut(id: string) {
 function FillFooter({ onNext }: { onNext: () => void }) {
   const g = useHost((s) => s.g);
   const { players } = useTargets();
-  const diff = g.bag.length - players;
+  // (Lil' Monsta goes in the bag but isn't handed to anyone.)
+  const diff = g.bag.filter((id) => !UNDEALT.has(id)).length - players;
   return (
     <>
       <span className="foot-note">

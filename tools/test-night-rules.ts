@@ -141,17 +141,17 @@ const out = (g: Grim, role: string, holder: string, choices: Record<string, Choi
 {
   const base = ['A:imp', 'B:monk', 'C:chef', 'D:poisoner', 'E:soldier', 'F:mayor'];
   const g = grim(base, { first: false, night: 2 });
-  eq(killOutcome(g, seat(g, 'A'), 'imp', ['C'], true).effects, [{ k: 'kill', seatId: 'C' }], 'the Imp kills the Chef');
+  eq(killOutcome(g, seat(g, 'A'), 'imp', ['C'], true).effects, [{ k: 'kill', seatId: 'C', by: 'imp' }], 'the Imp kills the Chef');
   eq(killOutcome(g, seat(g, 'A'), 'imp', ['E'], true).effects, [], 'the Soldier is safe from the Demon');
   const safe = grim(base, { first: false, night: 2 });
   seat(safe, 'C').reminders.push({ roleId: 'monk', text: 'Safe' });
   eq(killOutcome(safe, seat(safe, 'A'), 'imp', ['C'], true).effects, [], 'the Monk’s Safe player survives');
   const poisonedMonk = grim(['A:imp', 'B:monk!', 'C:chef', 'D:poisoner'], { first: false, night: 2 });
   seat(poisonedMonk, 'C').reminders.push({ roleId: 'monk', text: 'Safe' });
-  eq(killOutcome(poisonedMonk, seat(poisonedMonk, 'A'), 'imp', ['C'], true).effects, [{ k: 'kill', seatId: 'C' }], 'a poisoned Monk protects nobody');
+  eq(killOutcome(poisonedMonk, seat(poisonedMonk, 'A'), 'imp', ['C'], true).effects, [{ k: 'kill', seatId: 'C', by: 'imp' }], 'a poisoned Monk protects nobody');
   const sick = grim(['A:imp!', 'B:monk', 'C:chef'], { first: false, night: 2 });
   const o = killOutcome(sick, seat(sick, 'A'), 'imp', ['C'], true);
-  eq([o.effects, o.alt?.effects], [[], [{ k: 'kill', seatId: 'C' }]], 'a poisoned Imp kills nobody (or anyway, if the Storyteller says)');
+  eq([o.effects, o.alt?.effects], [[], [{ k: 'kill', seatId: 'C', by: 'imp' }]], 'a poisoned Imp kills nobody (or anyway, if the Storyteller says)');
   const star = killOutcome(g, seat(g, 'A'), 'imp', ['A'], true);
   check(star.effects[0]?.k === 'kill' && star.notes.some((n) => /becomes the Imp/.test(n)), 'the Imp choosing itself dies, and a Minion takes over');
   check(killOutcome(g, seat(g, 'A'), 'imp', ['F'], true).notes.some((n) => /Mayor/.test(n)), 'killing the Mayor says another might die instead');
@@ -160,20 +160,20 @@ const out = (g: Grim, role: string, holder: string, choices: Record<string, Choi
 }
 {
   const g = grim(['A:fanggu', 'B:saint', 'C:chef', 'D:poisoner', 'E:empath', 'F:monk', 'G:butler'], { first: false, night: 2 });
-  eq(out(g, 'fanggu', 'A', { A: { seatIds: ['B'] } }).effects, [{ k: 'kill', seatId: 'A' }], 'the Fang Gu choosing an Outsider dies instead (the jump)');
+  eq(out(g, 'fanggu', 'A', { A: { seatIds: ['B'] } }).effects, [{ k: 'kill', seatId: 'A', by: 'fanggu' }], 'the Fang Gu choosing an Outsider dies instead (the jump)');
   seat(g, 'B').reminders.push({ roleId: 'fanggu', text: 'Once' });
-  eq(out(g, 'fanggu', 'A', { A: { seatIds: ['G'] } }).effects, [{ k: 'kill', seatId: 'G' }], 'after it has jumped once, an Outsider just dies');
+  eq(out(g, 'fanggu', 'A', { A: { seatIds: ['G'] } }).effects, [{ k: 'kill', seatId: 'G', by: 'fanggu' }], 'after it has jumped once, an Outsider just dies');
 }
 {
   const g = grim(['A:ojo', 'B:monk', 'C:chef', 'D:poisoner', 'E:empath'], { first: false, night: 2 });
-  eq(out(g, 'ojo', 'A', { A: { roleIds: ['chef'] } }).effects, [{ k: 'kill', seatId: 'C' }], 'the Ojo chooses the Chef: the Chef dies');
+  eq(out(g, 'ojo', 'A', { A: { roleIds: ['chef'] } }).effects, [{ k: 'kill', seatId: 'C', by: 'ojo' }], 'the Ojo chooses the Chef: the Chef dies');
   const none = out(g, 'ojo', 'A', { A: { roleIds: ['saint'] } });
   eq([none.effects, none.pickVictim], [[], true], 'the Ojo chooses a character not in play: the Storyteller picks');
 }
 {
   const g = grim(['A:imp', 'B:godfather', 'C:saint+', 'D:chef', 'E:empath'], { first: false, night: 2, diedToday: ['C'] });
   eq(idleWhy(g, 'godfather', seat(g, 'B')), null, 'the Godfather wakes after an Outsider died today');
-  eq(out(g, 'godfather', 'B', { B: { seatIds: ['D'] } }).effects, [{ k: 'kill', seatId: 'D' }], 'and kills');
+  eq(out(g, 'godfather', 'B', { B: { seatIds: ['D'] } }).effects, [{ k: 'kill', seatId: 'D', by: 'godfather' }], 'and kills');
   const quiet = grim(['A:imp', 'B:godfather', 'C:saint', 'D:chef'], { first: false, night: 2 });
   check(idleWhy(quiet, 'godfather', seat(quiet, 'B')) !== null, 'otherwise the Godfather sleeps');
   const first = grim(['A:imp', 'B:godfather', 'C:saint', 'D:chef', 'E:butler']);
@@ -209,6 +209,18 @@ const out = (g: Grim, role: string, holder: string, choices: Record<string, Choi
   const ask = NIGHT_ROLES.hatter.ask!(g, seat(g, 'D'), seat(g, 'B'));
   check(ask?.kind === 'character' && JSON.stringify(ask.teams) === '["minion"]', 'a Minion chooses among Minions');
   eq(out(g, 'hatter', 'B', { D: { roleIds: ['spy'] }, A: { roleIds: [] } }).effects, [{ k: 'become', seatId: 'D', roleId: 'spy' }], 'the Poisoner becomes the Spy; the Imp stays');
+}
+
+// ---------------------------------------------------------------- the Scarlet Woman
+{
+  const g = grim(['A:imp+', 'B:scarletwoman', 'C:chef', 'D:empath', 'E:washerwoman', 'F:monk'], { first: false, night: 2, diedToday: ['A'] });
+  eq(idleWhy(g, 'scarletwoman', seat(g, 'B')), null, 'Scarlet Woman wakes once the Demon has died');
+  eq(out(g, 'scarletwoman', 'B').effects, [{ k: 'become', seatId: 'B', roleId: 'imp' }], 'Scarlet Woman becomes the Imp');
+  eq(out(g, 'scarletwoman', 'B').tell, ['B'], 'Scarlet Woman is told her new character');
+  const few = grim(['A:imp+', 'B:scarletwoman', 'C:chef', 'D:empath+'], { first: false, night: 2, diedToday: ['A'] });
+  eq(out(few, 'scarletwoman', 'B').effects, [], 'With fewer than 5 alive, the Scarlet Woman stays');
+  const calm = grim(['A:imp', 'B:scarletwoman', 'C:chef'], { first: false, night: 2 });
+  check(idleWhy(calm, 'scarletwoman', seat(calm, 'B')) !== null, 'Scarlet Woman sleeps while the Demon lives');
 }
 
 console.log(`${passes} passed, ${fails} failed`);

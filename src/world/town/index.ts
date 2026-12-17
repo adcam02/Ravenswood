@@ -43,7 +43,6 @@ import {
 } from './layout';
 import { PATHS, buildOutdoor } from './outdoor';
 import { makeSwingDoors } from './doors';
-import { postFront } from './post';
 import { galleryStand, type GalleryPiece } from './gallery';
 import { marketKeepers } from './market';
 import { addCloudShadow, beamUniforms, makeClouds, makeContactShadows, makeDust, makePuddles, type Footprint, type PuddleSpot } from './looks';
@@ -110,8 +109,6 @@ export interface TownWorld {
   setStoolNames(seats: { name: string; dead: boolean; me: boolean; stool?: StoolId | null; grave?: GraveId | null; ghostVote?: boolean; statue?: StatueLook | null }[]): void;
   /** Gravestones for the dead, by seat name, each with its design and a line under the name if they chose them. */
   setGraves(list: (string | { name: string; grave?: GraveId | null; epitaph?: string; statue?: StatueLook | null })[]): void;
-  /** The post office's letterboxes: everyone's name in grimoire order, and whose have letters waiting. */
-  setPost(names: string[], mail: boolean[]): void;
   /** The night gallery's board: what they were asked to draw, and the pieces in the order they hang. */
   setGallery(title: string, pieces: GalleryPiece[]): void;
   /** Buildings that can be faded when they hide a player. */
@@ -780,12 +777,7 @@ export function createTown(scene: THREE.Scene, renderer: THREE.WebGLRenderer): T
   gallows.add(gallowsLabel);
   outdoor.group.add(gallows);
 
-  // The post office's front: a letterbox for each player.
-  const postBoxes = postFront();
-  postBoxes.set([], []);
-  outdoor.group.add(postBoxes.object);
-  document.fonts?.ready.then(() => postBoxes.redraw()).catch(() => {});
-  // The night gallery, beside it.
+  // The night gallery.
   const gallery = galleryStand();
   outdoor.group.add(gallery.object);
   document.fonts?.ready.then(() => gallery.redraw()).catch(() => {});
@@ -1424,10 +1416,6 @@ export function createTown(scene: THREE.Scene, renderer: THREE.WebGLRenderer): T
       stoolLooks = seats.map((s) => ({ stool: s.stool ?? null, grave: s.grave ?? null, ghost: s.dead ? (s.ghostVote === false ? 'spent' : 'vote') : null, statue: s.statue ?? null }));
       dressStools();
       placeStoolTags();
-    },
-
-    setPost(names, mail) {
-      postBoxes.set(names, mail);
     },
 
     setGallery(title, pieces) {

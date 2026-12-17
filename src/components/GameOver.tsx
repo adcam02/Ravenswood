@@ -58,7 +58,9 @@ export function WinPrompt() {
           ? check.note
           : good
             ? 'Unless something keeps the Demon alive (a Scarlet Woman, say), good wins.'
-            : 'With two players left and the Demon alive, evil wins.'}
+            : check.key.startsWith('evil:') && /two players/i.test(check.reason)
+              ? 'With two players left and the Demon alive, evil wins.'
+              : 'Unless something stops it (a drunk or poisoned character, say), evil wins.'}
       </p>
       {pass && (
         <div className="win-pass">

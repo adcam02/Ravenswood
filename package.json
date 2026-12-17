@@ -8,6 +8,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "data": "node tools/build-data.mjs",
+    "test:night": "node tools/test-night.mjs",
     "peer": "peerjs --port 9000 --path / --host 127.0.0.1"
   },
   "dependencies": {

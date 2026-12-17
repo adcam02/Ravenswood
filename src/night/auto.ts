@@ -1,13 +1,14 @@
 import { getRole, NIGHT_SPECIALS } from '../data';
 import { evilInfoStatus } from '../lib/evilInfo';
 import { diedRecently, executedToday } from '../lib/grimoire';
-import { guideSteps, nightKind, wakeFor, type NightStep } from '../lib/nightGuide';
+import { game } from '../game/hud';
+import { guideSteps, nightKind, stepName, stepNote, wakeFor, type NightStep } from '../lib/nightGuide';
 import { tellCharacters } from '../lib/presets';
-import { shuffle } from '../lib/util';
+import { debugHooks, joinNames, shuffle } from '../lib/util';
 import { grimoireSnapshot, hostGame, isTraveller, seatAlignment, seatName, st, useHost } from '../state/host';
 import type { Ask, GameState, WakePanel } from '../state/types';
 import { emptyPanel, ui, useUI } from '../state/ui';
-import { idleWhy, NIGHT_ROLES, NIGHTLY_TOKENS, type AutoNight, type Choice, type Grim, type KeptOutcome, type NightEffect, type NightRole, type NSeat } from './rules';
+import { fabledSeat, idleWhy, NIGHT_ROLES, NIGHTLY_TOKENS, nightOutcome, type AutoNight, type Choice, type Grim, type KeptOutcome, type NightEffect, type NightRole, type NSeat } from './rules';
 
 /**
  * The automated night, on the Storyteller's side. As night falls every player whose character acts tonight is sent
@@ -28,10 +29,12 @@ export function grimOf(g: GameState): Grim {
       name: s.name || `Seat ${i + 1}`,
       roleId: s.roleId,
       shownRoleId: s.shownRoleId,
-      team: getRole(s.roleId)?.team ?? null,
+      // (Travellers have no team in the night's rules: they aren't Townsfolk, Outsiders, Minions or Demons.)
+      team: ((t) => (t === 'traveller' ? null : t))(getRole(s.roleId)?.team ?? null),
       evil: seatAlignment(s) === 'evil',
       dead: s.dead,
       reminders: s.reminders.map((r) => ({ roleId: r.roleId, text: r.text })),
+      ghostVote: !s.dead || s.ghostVote,
     })),
     night: g.day,
     first: nightKind(g) === 'first',
@@ -40,8 +43,14 @@ export function grimOf(g: GameState): Grim {
       .filter((r) => r !== undefined)
       .map((r) => ({ id: r.id, team: r.team, name: r.name })),
     executed: executedToday(g)?.id ?? null,
+    executedToday: g.executedLast && g.executedLast.day === g.day - 1 ? g.executedLast.seatId : (executedToday(g)?.id ?? null),
     diedToday: g.seats.filter((s) => diedRecently(g, s.id)).map((s) => s.id),
     diedTonight: g.phase === 'night' ? g.nightDeaths : [],
+    demonKills: g.phase === 'night' && g.autoNight?.night === g.day ? (g.autoNight.kills ?? []).filter((k) => getRole(k.by)?.team === 'demon').map((k) => k.seatId) : [],
+    bluffs: g.bluffs.filter((b): b is string => Boolean(b)),
+    fabled: g.fabled,
+    // At night N, "today" was day N - 1.
+    nominations: g.history.filter((v) => v.day === g.day - 1).map((v) => ({ by: v.nominatorId, of: v.nomineeId, voters: v.voters })),
   };
 }
 
@@ -100,11 +109,14 @@ export function nightPlan(g: GameState): PlanStep[] {
     const role = NIGHT_ROLES[id];
     if (!role) return { step, key, kind: 'manual', holders: [], status: done ? 'done' : step.who.length ? 'manual' : 'idle', informs: [], why: step.who.length ? undefined : 'Nobody to wake.' };
     const demonStep = getRole(id)?.team === 'demon';
-    const holders: PlanHolder[] = step.row.holders
+    // A Fabled or Loric with a night step has no seat: the Storyteller holds it (its rule says who, if anyone, is asked).
+    const team = getRole(id)?.team;
+    const storytellers = ((team === 'fabled' || team === 'loric') && g.fabled.includes(id)) || (id === 'lilmonsta' && g.bag.includes(id)) ? [{ seat: { id: fabledSeat(id).id, roleId: id }, believes: false }] : [];
+    const holders: PlanHolder[] = [...step.row.holders.map((h) => ({ seat: { id: h.seat.id, roleId: h.seat.roleId }, believes: h.believes })), ...storytellers]
       // Someone who only thinks they're the Demon (the Lunatic) has a step of their own.
       .filter((h) => !(h.believes && demonStep && h.seat.roleId === 'lunatic'))
       .map((h) => {
-        const seat = grim.seats.find((s) => s.id === h.seat.id)!;
+        const seat = grim.seats.find((s) => s.id === h.seat.id) ?? fabledSeat(id);
         const idle = idleWhy(grim, id, seat);
         const askers = idle ? [] : (role.askers?.(grim, seat) ?? [seat.id]);
         const asks: Record<string, Ask> = {};
@@ -233,7 +245,8 @@ export function tick() {
         if (h.answers[sid]) continue;
         if (settled.has(sid)) continue;
         settled.add(sid);
-        const due = !p.role?.late || p === cur;
+        // Only once the Storyteller is at their bedside for this step (nobody is asked ahead of time).
+        const due = p.key === g.visiting && p === cur && Date.now() >= arriveAt;
         if (!due) continue;
         if (!h.asked[sid]) {
           if (!busy(sid)) sends.push({ key: p.key, seat: sid, ask: q });
@@ -270,7 +283,8 @@ export function tick() {
       const kept = a.out[h.outKey];
       if (kept && (kept.applied || kept.from === from)) continue;
       const answers = Object.fromEntries(Object.entries(h.answers).filter(([, c]) => c !== undefined)) as Record<string, Choice>;
-      outs.push([h.outKey, { ...cur.role.outcome(grim, h.seat, answers, Math.random), from }]);
+      const o = nightOutcome(cur.step.row.id, grim, h.seat, answers, Math.random);
+      outs.push([h.outKey, { ...o, from, useAlt: o.preferAlt || undefined }]);
     }
   }
 
@@ -295,22 +309,38 @@ export function tick() {
 // ---------------------------------------------------------------- the Storyteller's buttons
 
 /** The suggestion a holder's step will use: the true answer, or the false one if the Storyteller picked it. */
-export function chosen(o: KeptOutcome): { panels: WakePanel[]; effects: NightEffect[] } {
-  return o.useAlt && o.alt ? { panels: o.alt.panels.length ? o.alt.panels : o.panels, effects: o.alt.effects } : { panels: o.panels, effects: o.effects };
+export function chosen(o: KeptOutcome): { panels: WakePanel[]; effects: NightEffect[]; tell?: string[]; extra?: Record<string, WakePanel[]> } {
+  if (!o.useAlt || !o.alt) return { panels: o.panels, effects: o.effects, tell: o.tell, extra: o.extra };
+  return { panels: o.alt.panels.length ? o.alt.panels : o.panels, effects: o.alt.effects, tell: o.alt.tell ?? o.tell, extra: o.alt.extra ?? o.extra };
 }
 
 function applyEffects(effects: NightEffect[]) {
   for (const e of effects) {
     const g = hostGame();
+    const seat = g.seats.find((s) => s.id === ('seatId' in e ? e.seatId : undefined));
     if (e.k === 'token') {
       update((g) => {
         if (e.only) for (const s of g.seats) s.reminders = s.reminders.filter((r) => !(r.roleId === e.roleId && r.text === e.text));
       });
       st.addReminder(e.seatId, e.roleId, e.text);
+    } else if (e.k === 'untoken') {
+      update((g) => {
+        for (const s of g.seats) if (!e.seatId || s.id === e.seatId) s.reminders = s.reminders.filter((r) => !(r.roleId === e.roleId && r.text === e.text));
+      });
     } else if (e.k === 'kill') {
-      if (!g.seats.find((s) => s.id === e.seatId)?.dead) st.toggleDead(e.seatId);
-    } else if (e.k === 'swap') st.swapRoles(e.a, e.b, true);
-    else if (e.k === 'become') st.setRole(e.seatId, e.roleId);
+      if (seat && !seat.dead) st.toggleDead(e.seatId);
+      // Who killed whom tonight (the Sage and the Banshee care whether it was the Demon).
+      if (e.by) update((g) => void (g.autoNight && (g.autoNight.kills ??= []).push({ seatId: e.seatId, by: e.by! })));
+    } else if (e.k === 'revive') {
+      if (seat?.dead) st.toggleDead(e.seatId);
+    } else if (e.k === 'swap') st.swapRoles(e.a, e.b, !e.alignments);
+    else if (e.k === 'become') {
+      // (setRole puts them on the new character's usual side: they keep their own.)
+      const side = seat ? seatAlignment(seat) : null;
+      st.setRole(e.seatId, e.roleId);
+      if (side) st.setAlignment(e.seatId, side);
+    } else if (e.k === 'shown') st.setShownRole(e.seatId, e.roleId);
+    else if (e.k === 'align') st.setAlignment(e.seatId, e.evil ? 'evil' : 'good');
   }
 }
 
@@ -347,9 +377,9 @@ export function settle(key: string) {
       const panels = [...use.panels];
       if (o.grimoire) panels.push({ ...emptyPanel(), grimoire: grimoireSnapshot(hostGame()) });
       const to = o.to.filter((id) => hostGame().seats.some((s) => s.id === id));
-      if (to.length && panels.length) remember(st.wake(to, panels, null, o.extra ?? {}));
-      if (o.tell?.length) {
-        const t = tellCharacters(o.tell);
+      if (to.length && panels.length) remember(st.wake(to, panels, null, use.extra ?? {}));
+      if (use.tell?.length) {
+        const t = tellCharacters(use.tell);
         if (t.to.length) remember(st.wake(t.to, t.panels, null, t.extra));
       }
       update((g) => {
@@ -368,6 +398,105 @@ export function skip(key: string) {
   sleepAskers(key);
   st.setNightDone(key, true);
   nudge();
+}
+
+// ---------------------------------------------------------------- going round the bedsides
+
+/** Why nobody need be visited for this step tonight (dead, not tonight, nothing happened, nobody has it), or null. */
+export function passOver(g: GameState, p: PlanStep): string | null {
+  if (p.kind === 'special') return p.step.row.id === 'dawn' ? null : 'Nothing to do.';
+  if (p.status === 'done') return 'Done already.';
+  if (p.status === 'idle') return p.why ?? 'Nobody wakes.';
+  // A character with a rule: the rule knows whether anyone wakes (a Fabled's step has nobody in its seat to wake).
+  if (p.kind === 'auto') return null;
+  const note = stepNote(g, p.step);
+  if (note?.idle) return note.text;
+  if (!p.step.who.length) return 'Nobody to wake.';
+  if (p.step.who.every((id) => g.seats.find((s) => s.id === id)?.dead)) return 'They’re dead.';
+  return null;
+}
+
+/** Who the Storyteller floats over to for a step: whoever is asked first (the Barber's Demon), or the first living holder. */
+export function visitTarget(g: GameState, p: PlanStep): string | undefined {
+  const ids =
+    p.kind === 'auto'
+      ? [...new Set(p.holders.filter((h) => !h.idle).flatMap((h) => (Object.keys(h.asks).length ? Object.keys(h.asks) : [h.seat.id])))]
+      : p.step.who;
+  // (A Fabled or Loric step's holder isn't a seat: there's nobody to float to.)
+  const seats = ids.filter((id) => g.seats.some((s) => s.id === id));
+  return seats.find((id) => !g.seats.find((s) => s.id === id)?.dead) ?? seats[0];
+}
+
+/** The next step (after `afterKey`, or from the start) the Storyteller has to visit, or dawn once there are none left. */
+export function nextToVisit(g: GameState, plan: PlanStep[], afterKey?: string): PlanStep | undefined {
+  const from = afterKey ? plan.findIndex((p) => p.key === afterKey) + 1 : 0;
+  const left = plan.slice(Math.max(0, from)).filter((p) => !g.nightDone.includes(p.key));
+  // Any step that needs a visit comes first, even one the sheet puts after dawn (the Leviathan's); dawn is last.
+  return left.find((p) => p.step.row.id !== 'dawn' && !passOver(g, p)) ?? left.find((p) => p.step.row.id === 'dawn');
+}
+
+let arriving: ReturnType<typeof setTimeout> | undefined;
+/** When the Storyteller gets to the bedside they're floating over to (questions wait until then). */
+let arriveAt = 0;
+/**
+ * Floats the Storyteller to the bedside for this step. Their question (in the automated night) goes out as the
+ * Storyteller arrives, not before: nobody is asked until the Storyteller is with them.
+ */
+export function visit(key: string) {
+  const g = hostGame();
+  const p = nightPlan(g).find((x) => x.key === key);
+  if (!p) return;
+  if (g.purgatory) st.setPurgatory(false);
+  const to = visitTarget(g, p);
+  if (to) game.goTo(to);
+  st.setVisiting(key);
+  // (A moment for the float over, so the question comes as they appear.)
+  clearTimeout(arriving);
+  arriveAt = Date.now() + 900;
+  arriving = setTimeout(nudge, 950);
+}
+
+/** Done at the bedsides: slip away, out of sight, so whoever was woken last can't tell they were last. */
+export function slipAway() {
+  clearTimeout(arriving);
+  st.setPurgatory(true);
+  game.slipAway();
+}
+
+/**
+ * Done with this step (if given): whoever it woke goes back to sleep and it's ticked off. Then on to the next step
+ * that needs a visit, passing over (and ticking off) any nobody wakes for tonight, or, once only dawn is left,
+ * slipping away to wait before bringing it.
+ */
+export function visitNext(fromKey?: string) {
+  const g = hostGame();
+  if (fromKey) {
+    const step = guideSteps(g).find((s) => s.key === fromKey);
+    const awake = (step?.who ?? []).filter((id) => g.awake[id] && (!autoOn(g) || g.awake[id].seen));
+    if (awake.length) st.sleep(awake);
+    if (autoOn(g)) sleepAskers(fromKey);
+    st.setNightDone(fromKey, true);
+  }
+  const passed: string[] = [];
+  const plan = nightPlan(hostGame());
+  const from = fromKey ? plan.findIndex((p) => p.key === fromKey) + 1 : 0;
+  for (const p of plan.slice(Math.max(0, from))) {
+    const now = hostGame();
+    if (now.nightDone.includes(p.key)) continue;
+    // (Dawn itself waits for the Storyteller: the steps the sheet puts after it, the Leviathan's, still get a visit.)
+    if (p.kind === 'special' && p.step.row.id === 'dawn') continue;
+    const why = passOver(now, p);
+    if (why) {
+      st.setNightDone(p.key, true);
+      if (p.kind !== 'special') passed.push(stepName(p.step));
+      continue;
+    }
+    if (passed.length) ui.toast(`Nobody wakes for ${joinNames(passed)} tonight, so ${passed.length > 1 ? 'they were' : 'it was'} passed over.`, 'info');
+    visit(p.key);
+    return;
+  }
+  if (passed.length) ui.toast(`Nobody wakes for ${joinNames(passed)} tonight, so ${passed.length > 1 ? 'they were' : 'it was'} passed over.`, 'info');
+  slipAway();
 }
 
 /** Opens a step again, to do it differently. What was already done in the grimoire stays done. */
@@ -424,9 +553,10 @@ export function editFirst(key: string) {
   const h = p.holders.find((x) => !x.idle && auto(g).out[x.outKey]?.to.length);
   const o = h && auto(g).out[h.outKey];
   if (!o) return;
-  const panels = [...chosen(o).panels];
+  const use = chosen(o);
+  const panels = [...use.panels];
   if (o.grimoire) panels.push({ ...emptyPanel(), grimoire: grimoireSnapshot(g) });
-  ui.wake(o.to, panels.length ? panels : [emptyPanel()], null, o.extra ?? {}, key);
+  ui.wake(o.to, panels.length ? panels : [emptyPanel()], null, use.extra ?? {}, key);
 }
 
 /**
@@ -443,9 +573,10 @@ export function shownByHand(key: string, wakeId: string, asked: boolean) {
     for (const h of p.holders) {
       const o = auto(hostGame()).out[h.outKey];
       if (h.idle || !o || o.applied) continue;
-      applyEffects(chosen(o).effects);
-      if (o.tell?.length) {
-        const t = tellCharacters(o.tell);
+      const use = chosen(o);
+      applyEffects(use.effects);
+      if (use.tell?.length) {
+        const t = tellCharacters(use.tell);
         if (t.to.length) remember(st.wake(t.to, t.panels, null, t.extra));
       }
       update((g) => {
@@ -481,3 +612,5 @@ export function startAutoNight() {
   // Reloaded mid-night: carry on.
   if (autoOn()) nudge();
 }
+
+if (debugHooks()) Object.assign(window, { __night: { nightPlan, visitNext, settle, answerFor, slipAway, setAuto } });

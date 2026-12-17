@@ -115,6 +115,7 @@ export function askText(ask: Ask): string {
   if (!ask) return '';
   if (ask.prompt) return ask.prompt;
   if (ask.kind === 'yesno') return 'Answer yes or no';
+  if (ask.kind === 'players' && ask.chars) return `Choose ${ask.count === 1 ? 'a player' : `${ask.count} players`} and ${ask.chars === 1 ? 'a character' : `${ask.chars} characters`}`;
   if (ask.kind === 'players') return ask.count === 1 ? 'Choose a player' : `Choose ${ask.count} players`;
   return ask.count === 1 ? 'Choose a character' : `Choose ${ask.count} characters`;
 }

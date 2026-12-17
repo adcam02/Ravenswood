@@ -65,11 +65,16 @@ function AskBox({ wake, reply }: { wake: WakeMessage; reply?: WakeReply }) {
   const view = useView();
   const ask = wake.ask!;
   const [picked, setPicked] = useState<string[]>([]);
+  // A player and a character (the Pit-Hag): the characters picked alongside the players.
+  const [chars, setChars] = useState<string[]>([]);
   const [editing, setEditing] = useState(!reply);
   useEffect(() => setEditing(!reply), [reply]);
   const count = ask.kind === 'yesno' ? 1 : ask.count;
-  const pick = (id: string) =>
-    setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : count === 1 ? [id] : p.length < count ? [...p, id] : p));
+  const charCount = ask.kind === 'players' ? (ask.chars ?? 0) : 0;
+  const toggle = (n: number) => (id: string) => (p: string[]) => (p.includes(id) ? p.filter((x) => x !== id) : n === 1 ? [id] : p.length < n ? [...p, id] : p);
+  const pick = (id: string) => setPicked(toggle(count)(id));
+  const pickChar = (id: string) => setChars(toggle(charCount)(id));
+  const ready = picked.length === count && chars.length === charCount;
 
   if (!editing && reply) {
     const parts = [
@@ -129,6 +134,11 @@ function AskBox({ wake, reply }: { wake: WakeMessage; reply?: WakeReply }) {
               <CharacterGrid ids={view.script.roles} size={58} selected={picked} onPick={pick} teams={ask.teams ?? ['townsfolk', 'outsider', 'minion', 'demon']} />
             </div>
           )}
+          {charCount > 0 && (
+            <div className="ask-chars">
+              <CharacterGrid ids={view.script.roles} size={58} selected={chars} onPick={pickChar} teams={ask.teams ?? ['townsfolk', 'outsider', 'minion', 'demon']} />
+            </div>
+          )}
           <div className="ask-send">
             {ask.optional && (
               <button className="btn" onClick={() => player.reply(wake.id, ask.kind === 'players' ? { seatIds: [] } : { roleIds: [] })}>
@@ -137,10 +147,10 @@ function AskBox({ wake, reply }: { wake: WakeMessage; reply?: WakeReply }) {
             )}
             <button
               className="btn primary"
-              disabled={picked.length !== count}
-              onClick={() => player.reply(wake.id, ask.kind === 'players' ? { seatIds: picked } : { roleIds: picked })}
+              disabled={!ready}
+              onClick={() => player.reply(wake.id, ask.kind === 'players' ? { seatIds: picked, ...(charCount ? { roleIds: chars } : {}) } : { roleIds: picked })}
             >
-              Send {picked.length === count ? '' : `(${picked.length} of ${count})`}
+              Send {ready ? '' : `(${picked.length + chars.length} of ${count + charCount})`}
             </button>
           </div>
         </>

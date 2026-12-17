@@ -27,7 +27,7 @@ export function GalleryModal() {
   const st = mode === 'st' ? (g as ReturnType<typeof galleryForST> | null) : null;
 
   return (
-    <Modal title={show ? `“${show.prompt}”` : 'The night gallery'} eyebrow={show ? `The night gallery · drawn on night ${show.night}` : 'By the post office'} size="lg" className="gallery-modal">
+    <Modal title={show ? `“${show.prompt}”` : 'The night gallery'} eyebrow={show ? `The night gallery · drawn on night ${show.night}` : 'North-east of the square'} size="lg" className="gallery-modal">
       {!g && mode === 'player' ? (
         <p className="gallery-empty">Take a seat in town first.</p>
       ) : !show?.pieces.length ? (

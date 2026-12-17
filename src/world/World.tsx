@@ -77,7 +77,6 @@ function toWorldView(view: View | null, mode: 'st' | 'player' | 'preview', pause
       really: !view.grimoireRevealed && mode === 'st' && s.roleId && DISGUISED[s.roleId] && s.shownRoleId ? s.roleId : null,
       evil: s.alignment === 'evil',
       star: s.star,
-      mail: s.mail,
       noms: { by: Boolean(today?.by.has(s.id)), of: Boolean(today?.of.has(s.id)) },
     })),
     nomination: view.nomination,

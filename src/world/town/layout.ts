@@ -117,9 +117,6 @@ export const FLATS: Building = (() => {
 })();
 export const FLATS_NAME = 'Wren Court';
 
-/** The idea box for the Storyteller, on a post beside the noticeboard. */
-export const IDEA_BOX = { x: 5.4, z: -13.5, ry: -0.2 };
-
 /** On the open grass south-east of the square, inside the ring road and away from the gallows. */
 export const POND = { x: 6.5, z: 17.8, rx: 4.6, rz: 4.0 };
 export const DOCK = { x: 6.5, z0: 12.8, z1: 18.1, w: 2.6 };
@@ -153,12 +150,7 @@ export const WOODPILE = { x: -13.4, z: -3.6, ry: Math.PI / 2 };
 export const SKIMMING = { x: 3.2, z: 20.6 };
 export const NOTICEBOARD = { x: 3.2, z: -13.6 };
 /**
- * The post office: a wall of letterboxes, one for each player, beside the road south of the meeting circle (its
- * front faces the road), with a red pillar box beside it.
- */
-export const POST = { x: -3.1, z: 16.6, ry: Math.PI / 2 };
-/**
- * The night gallery: an open-air picture board on the grass north-east of the square by the idea box, turned a little
+ * The night gallery: an open-air picture board on the grass north-east of the square by the noticeboard, turned a little
  * towards the square, where each night's drawings hang the next day. `w` is the board's width.
  */
 export const GALLERY = { x: 9.0, z: -9.9, ry: -0.3, w: 5.0 };
@@ -205,8 +197,6 @@ export function atShopCounter(zone: string, x: number, z: number): boolean {
 
 /** A ring of toadstools out among the trees past the washing lines, for anyone who goes looking. Stand in it. */
 export const FAIRY_RING = { x: -17.8, z: 25.4, r: 0.95 };
-export const POST_COLS = 6;
-export const POST_ROWS = 4;
 export const GATE_Z = TOWN_R + 0.6;
 
 /**
@@ -630,11 +620,6 @@ export function makeStations(): Station[] {
     st.push({ id: 'firewood', zone: 'town', x: p.x, z: p.z, r: 1.5, job: 'firewood', stand: { x: p.x, z: p.z, ry: WOODPILE.ry + Math.PI }, label: 'Chop firewood' });
   }
   st.push({ id: 'skimming', zone: 'town', x: SKIMMING.x, z: SKIMMING.z, r: 1.5, job: 'skimming', stand: { x: SKIMMING.x, z: SKIMMING.z, ry: face(SKIMMING.x, SKIMMING.z, POND.x, POND.z) }, label: 'Skim stones' });
-  {
-    const at = local(POST.x, POST.z, POST.ry, 0, 1.05);
-    const stand = local(POST.x, POST.z, POST.ry, 0, 0.85);
-    st.push({ id: 'post', zone: 'town', x: at.x, z: at.z, r: 1.5, job: 'post', stand: { ...stand, ry: POST.ry + Math.PI }, label: 'Write a letter' });
-  }
   // In front of the gallery's board: look at the night's drawings, and vote.
   const gv = local(GALLERY.x, GALLERY.z, GALLERY.ry, 0, 1.3);
   st.push({ id: 'gallery', zone: 'town', x: gv.x, z: gv.z, r: 1.8, job: 'gallery', stand: { x: gv.x, z: gv.z, ry: GALLERY.ry + Math.PI }, label: 'Look at the drawings' });
@@ -707,7 +692,7 @@ export function townColliders(extra: Collider[]): Collider[] {
     const p = local(CLUB.x, CLUB.z, CLUB.ry, BOUNCER.lx, BOUNCER.lz);
     c.push({ kind: 'circle', x: p.x, z: p.z, r: 0.5 });
   }
-  // The confession booths out in town, and the idea box.
+  // The confession booths out in town.
   BOOTHS.forEach((b, i) => {
     if (b.zone === 'town') c.push(box(boothSpot(i, 0, 0), BOOTH_HW + 0.05, BOOTH_HD + 0.05));
   });
@@ -733,7 +718,6 @@ export function townColliders(extra: Collider[]): Collider[] {
   c.push({ kind: 'box', x: WOODPILE.x, z: WOODPILE.z, hw: 1.1, hd: 0.6, rot: WOODPILE.ry });
   c.push({ kind: 'box', x: GALLOWS.x, z: GALLOWS.z, hw: 1.5, hd: 1.5, rot: GALLOWS.ry });
   c.push({ kind: 'box', x: NOTICEBOARD.x, z: NOTICEBOARD.z, hw: 1.0, hd: 0.25, rot: 0 });
-  c.push(box(POST, 1.3, 0.32));
   c.push(box(GALLERY, GALLERY.w / 2 + 0.25, 0.22));
   // The market's stalls (counter and keeper), its cross, cart, hay and bunting poles.
   const mk = (lx: number, lz: number) => local(MARKET.x, MARKET.z, MARKET.ry, lx, lz);
@@ -746,8 +730,6 @@ export function townColliders(extra: Collider[]): Collider[] {
   c.push({ kind: 'box', ...mk(MARKET_CART.lx, MARKET_CART.lz), hw: 0.75, hd: 1.4, rot: MARKET.ry + MARKET_CART.ry });
   c.push({ kind: 'circle', ...mk(MARKET_HAY.lx, MARKET_HAY.lz), r: 0.7 });
   for (const p of MARKET_POLES) c.push({ kind: 'circle', ...mk(p.lx, p.lz), r: 0.12 });
-  const pillar = local(POST.x, POST.z, POST.ry, 1.75, 0.05);
-  c.push({ kind: 'circle', x: pillar.x, z: pillar.z, r: 0.3 });
   for (const sx of [-1, 1]) c.push({ kind: 'circle', x: sx * 2.6, z: GATE_Z, r: 0.35 });
   return [...c, ...extra];
 }
@@ -885,7 +867,6 @@ export function whereIs(zone: string, x: number, z: number): string {
   if (near(MEETING_CENTRE, DAIS.r1 + 1)) return 'at the meeting circle';
   if (Math.hypot(x, z) < SQUARE_R) return 'in the town square';
   if (pondContains(x, z, -2.5)) return 'by the pond';
-  if (near(POST, 3.2)) return 'at the post office';
   if (near(GALLERY, 3.2)) return 'at the gallery';
   if (near(MARKET, 5)) return 'at the market';
   if (near(GALLOWS, 3.5)) return 'by the gallows';

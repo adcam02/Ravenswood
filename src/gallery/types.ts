@@ -1,5 +1,5 @@
 /**
- * The night's drawing and the gallery by the post office: shapes shared by the Storyteller's side (gallery/host.ts)
+ * The night's drawing and the gallery north-east of the square: shapes shared by the Storyteller's side (gallery/host.ts)
  * and the players' (gallery/client.ts).
  *
  * Each night everyone gets the same thing to draw, in bed. What they send goes to the Storyteller as a small picture,

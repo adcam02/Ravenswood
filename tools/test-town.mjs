@@ -20,6 +20,7 @@ mkdirSync(OUT, { recursive: true });
 // Machines without a graphics card (like CI) render slowly, so the pages run small, in low graphics, at a capped
 // frame rate, and only Abbey's page draws as it goes. The others (the Storyteller included) do everything else,
 // voice too, and draw a single frame when a screenshot is wanted.
+// CHANNEL=msedge (or chrome) uses that browser, already installed, instead of Playwright's own Chromium.
 const FLAGS = `peer=127.0.0.1:${PEER}&debug&fx=low`;
 const DRAWN = '&fps=4';
 const UNDRAWN = '&fps=10&nodraw';
@@ -27,7 +28,8 @@ const UNDRAWN = '&fps=10&nodraw';
 const procs = [];
 function run(cmd, args) {
   // Its own process group, so stopping it also stops what npx started underneath.
-  const p = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'], detached: true });
+  // (On Windows npx is a .cmd, so it needs a shell to start.)
+  const p = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'], detached: true, shell: process.platform === 'win32' });
   procs.push(p);
   return p;
 }
@@ -48,7 +50,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 if (!process.env.BUILT) {
   console.log('Building…');
-  const built = spawnSync('npx', ['vite', 'build', '--outDir', BUILD, '--emptyOutDir'], { stdio: ['ignore', 'ignore', 'inherit'] });
+  const built = spawnSync('npx', ['vite', 'build', '--outDir', BUILD, '--emptyOutDir'], { stdio: ['ignore', 'ignore', 'inherit'], shell: process.platform === 'win32' });
   if (built.status !== 0) process.exit(1);
 }
 run('npx', ['peerjs', '--port', String(PEER), '--path', '/', '--host', '127.0.0.1']);
@@ -57,6 +59,7 @@ await waitFor(`http://127.0.0.1:${PEER}/`);
 await waitFor(`http://localhost:${PORT}/`);
 
 const browser = await chromium.launch({
+  channel: process.env.CHANNEL || undefined,
   args: [
     '--use-angle=swiftshader',
     '--enable-unsafe-swiftshader',
@@ -83,7 +86,8 @@ async function open(name, path, draw = false) {
     if (!first) console.log(`!! ${name} navigated again: ${f.url()}`);
     first = false;
   });
-  await page.goto(`http://localhost:${PORT}/${path}${path.includes('?') ? '&' : '?'}${FLAGS}${draw ? DRAWN : UNDRAWN}`);
+  // (A machine drawing in software can take minutes to load another page while the others run: like the join steps.)
+  await page.goto(`http://localhost:${PORT}/${path}${path.includes('?') ? '&' : '?'}${FLAGS}${draw ? DRAWN : UNDRAWN}`, { timeout: 180000 });
   page.label = name;
   return page;
 }
@@ -544,29 +548,14 @@ await check('town: the washing line, flowers and bakes show up for others', asyn
   await shot(p, '11-flower-bed');
 });
 
-await check('letters: posted by day, waiting with the flag up, not readable yet', async () => {
-  const colter = await seatOf('Colter');
+await check('town: no post office or idea box, and no Ideas button for anyone', async () => {
   const a = players.abbey;
-  const post = await stationFor(a, 'post');
-  await place(a, 'town', post.stand.x, post.stand.z, post.stand.ry);
-  await sleep(600);
-  await a.evaluate(() => window.__game.interact());
-  await a.waitForSelector('.letter-modal', { timeout: 10000 });
-  await jsClick(a, '.letter-modal .ask-seat >> text=Colter', 5000);
-  await a.fill('.letter-paper textarea', 'Meet me by the pond at noon. I know who the Imp is.');
-  await shot(a, '11b-letter-writing');
-  await jsClick(a, '.letter-actions .btn.primary', 5000);
-  await a.waitForSelector('.letter-done', { timeout: 15000 });
-  await jsClick(a, '.letter-actions .btn.primary', 5000);
-  // And an unsigned one from Steele.
-  await players.steele.evaluate((id) => window.__clientLink.send({ t: 'letter', to: id, text: 'Watch your back.', signed: false }), colter);
-  await until(players.steele, (id) => window.__client.getState().pub.seats.find((s) => s.id === id)?.mail === true, colter, 10000, 'the flag up on Colter’s letterbox');
-  await until(st, (id) => (window.__host.getState().g.letters ?? []).filter((l) => l.to === id).length === 2, colter, 10000, 'both letters with the host');
-  const early = await players.colter.evaluate(() => window.__client.getState().priv?.letters?.length ?? 0);
-  expect(early === 0, 'Colter can read his letters before night');
-  await place(a, 'town', post.stand.x + 1.6, post.stand.z + 1.2, post.stand.ry + 0.6);
-  await sleep(1500);
-  await shot(a, '11c-post-office');
+  expect(!(await stationFor(a, 'post')), 'there is still a post office to write letters at');
+  expect(!(await stationFor(a, 'ideas')), 'there is still an idea box');
+  const rail = await a.$$eval('.player-rail button', (bs) => bs.map((b) => b.textContent ?? ''));
+  expect(!rail.some((t) => /ideas/i.test(t)), `a player's menu has ${JSON.stringify(rail)}`);
+  const bar = await st.$$eval('.topbar button', (bs) => bs.map((b) => b.getAttribute('aria-label') || b.title || b.textContent || ''));
+  expect(!bar.some((t) => /ideas/i.test(t)), `the Storyteller's bar has ${JSON.stringify(bar)}`);
 });
 
 // ---------------------------------------------------------------- the game itself
@@ -574,7 +563,7 @@ await check('letters: posted by day, waiting with the flag up, not readable yet'
 await check('game: dealing and night sends everyone home with doors locked', async () => {
   await st.evaluate(() => {
     const { st: s } = window.__st;
-    s.setBag(['washerwoman', 'empath', 'scarletwoman', 'imp']);
+    s.setBag(['washerwoman', 'empath', 'poisoner', 'imp']);
     s.dealRandom();
     s.reveal(true);
     s.setPhase('night');
@@ -628,24 +617,40 @@ await check('night: counting the sheep right earns a gold star for the morning',
   }, id, 10000, 'the host to award Abbey a star');
 });
 
-await check('letters: at night they arrive, for their reader only, and open in bed', async () => {
-  const c = players.colter;
-  await until(c, () => (window.__client.getState().priv?.letters?.length ?? 0) >= 2, null, 15000, 'Colter’s letters to arrive');
-  const letters = await c.evaluate(() => window.__client.getState().priv.letters);
-  const signed = letters.find((l) => /pond/.test(l.text));
-  const unsigned = letters.find((l) => /back/.test(l.text));
-  expect(signed?.name === 'Abbey', `the signed letter says it's from ${signed?.name}`);
-  expect(unsigned && unsigned.name === null && !('from' in unsigned) && !('to' in unsigned), `the unsigned letter came as ${JSON.stringify(unsigned)}`);
-  const abbeys = await players.abbey.evaluate(() => window.__client.getState().priv?.letters?.length ?? 0);
-  expect(abbeys === 0, `Abbey was sent ${abbeys} letters`);
-  await c.waitForSelector('.bed-letters', { timeout: 15000 });
-  await jsClick(c, '.bed-letters', 5000);
-  await c.waitForSelector('.letter-envelope', { timeout: 5000 });
-  await shot(c, '12e-letters');
-  await jsClick(c, '.letter-envelope', 5000);
-  await c.waitForSelector('.letter-paper.reading', { timeout: 5000 });
-  await shot(c, '12f-letter-read');
-  await jsClick(c, '.modal-close', 5000);
+await check('night: nobody is asked until the Storyteller is at their bedside; Next goes round, then slips away', async () => {
+  const poisoner = await st.evaluate(() => window.__host.getState().g.seats.find((s) => s.roleId === 'poisoner')?.id);
+  const poisonerFlat = await st.evaluate((id) => `flat:${window.__host.getState().g.seats.find((s) => s.id === id).name.toLowerCase()}`, poisoner);
+  // The night is automated (the default), and has fallen: nobody has been sent a question yet.
+  await sleep(1500);
+  const early = await st.evaluate(() => Object.keys(window.__host.getState().g.awake));
+  expect(early.length === 0, `woken before the Storyteller went anywhere: ${JSON.stringify(early)}`);
+  await shot(st, '12e-night-start');
+  // Off round the bedsides: the Poisoner is the first with anything to do tonight.
+  await st.evaluate(() => window.__night.visitNext());
+  await until(st, (zone) => window.__local.zone === zone, poisonerFlat, 10000, 'the Storyteller at the Poisoner’s bedside');
+  await until(st, (id) => window.__host.getState().g.awake[id], poisoner, 10000, 'the Poisoner’s question once the Storyteller is there');
+  await shot(st, '12f-poisoner-asked');
+  // Answer for them (as if they'd chosen Abbey), confirm it, and go on: Next until only dawn is left.
+  const abbey = await seatOf('Abbey');
+  const key = await st.evaluate(() => window.__host.getState().g.visiting);
+  await st.evaluate(([key, id, who]) => window.__night.answerFor(key, id, { seatIds: [who] }), [key, poisoner, abbey]);
+  await until(st, (key) => window.__night.nightPlan(window.__host.getState().g).find((p) => p.key === key)?.status === 'ready', key, 10000, 'the Poisoner’s step to be ready');
+  await sleep(300);
+  await st.evaluate((key) => {
+    window.__night.settle(key);
+    window.__night.visitNext(key);
+  }, key);
+  const poisoned = await st.evaluate((id) => window.__host.getState().g.seats.find((s) => s.id === id).reminders.some((r) => r.text === 'Poisoned'), abbey);
+  expect(poisoned, 'Abbey has the Poisoned reminder');
+  for (let i = 0; i < 6; i++) {
+    const g = await st.evaluate(() => ({ purgatory: window.__host.getState().g.purgatory, visiting: window.__host.getState().g.visiting }));
+    if (g.purgatory) break;
+    await sleep(1200);
+    if (g.visiting) await st.evaluate((key) => window.__night.visitNext(key), g.visiting);
+  }
+  await until(st, () => Boolean(window.__host.getState().g.purgatory), null, 10000, 'the Storyteller to slip away after the last bedside');
+  await until(st, () => window.__local.zone === 'town', null, 10000, 'the Storyteller out of every flat');
+  await shot(st, '12g-slipped-away');
 });
 
 await check('game: the Storyteller floats into a flat to talk', async () => {
@@ -676,8 +681,10 @@ await check('game: a night death shows at dawn and the dead walk as ghosts', asy
   await until(players.colter, () => !window.__engine.visit, null, 15000, 'the visit to end');
   await st.evaluate(() => window.__st.st.setPhase('day'));
   for (const p of all()) await until(p, () => window.__local.zone === 'town', null, 8000, 'to be back outside');
-  await players.abbey.waitForSelector('.phase-banner', { timeout: 40000 });
-  const banner = await players.abbey.textContent('.phase-banner');
+  // (Read in the same moment it's seen: the banner only stays a few seconds, and a slow page can miss a second look.)
+  const banner = await players.abbey
+    .waitForFunction(() => document.querySelector('.phase-banner')?.textContent || false, null, { timeout: 40000, polling: 100 })
+    .then((h) => h.jsonValue());
   expect(/Colter died/.test(banner), `banner said "${banner}"`);
   await sleep(1000);
   const c = players.colter;
@@ -893,7 +900,9 @@ if (errors.length) console.log('\nErrors:\n' + [...new Set(errors)].slice(0, 30)
 await browser.close();
 for (const p of procs) {
   try {
-    process.kill(-p.pid);
+    // (Windows has no process groups: stop the shell and everything it started.)
+    if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(p.pid), '/T', '/F'], { stdio: 'ignore' });
+    else process.kill(-p.pid);
   } catch {
     p.kill();
   }

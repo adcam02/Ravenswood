@@ -94,6 +94,7 @@ import { NightGuide } from './components/NightGuide';
 import { AutoNightPanel } from './components/AutoNight';
 import { NightVeil } from './components/NightVeil';
 import { GameOverLayer, WinPrompt } from './components/GameOver';
+import { DayAbilities, TriggerPrompt } from './components/Triggers';
 import { MeetingVotes, MyCharacter, PlayerRail, VoteBar } from './components/PlayerBits';
 import { WakeOverlay } from './components/WakeOverlay';
 import { DayClock, ProgressWatcher, SceneBar } from './components/town/Scenes';
@@ -136,7 +137,7 @@ import { voice } from './voice/voice';
 import { useUI } from './state/ui';
 import { ModeContext, usePlayerView, useStorytellerView, ViewContext, useView } from './state/view';
 import { Icon } from './components/Icon';
-import { BedLetters } from './components/Letters';
+import { BedButtons } from './components/BedButtons';
 import { PigeonNote } from './components/Pigeon';
 import { SpeechBanner } from './components/Speech';
 import { World } from './world/World';
@@ -273,6 +274,8 @@ function Storyteller() {
           <SlayReel />
           <NomReel />
           <WinPrompt />
+          <TriggerPrompt />
+          <DayAbilities />
           <GameOverLayer />
           <Modals />
           <GiftNotice />
@@ -365,7 +368,7 @@ function Player({ room }: { room: string }) {
               <BedGamesLayer />
               <DrawLayer />
               <PromptVote />
-              <BedLetters />
+              <BedButtons />
               <VisitCard />
               <PigeonNote />
               <ExecVote />

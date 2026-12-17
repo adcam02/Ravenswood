@@ -334,3 +334,123 @@
   font-weight: normal;
   color: var(--text);
 }
+
+/* ---------------------------------------------------------------- manual or automatic, and the wait before dawn */
+
+.night-mode {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.18);
+}
+.night-mode .btn.small {
+  border-radius: 999px;
+  padding: 3px 10px;
+}
+.night-dawn {
+  display: grid;
+  gap: 8px;
+}
+.night-dawn .night-guide-note {
+  padding-left: 8px;
+  border-left: 2px solid var(--brass-hi);
+  color: var(--text);
+  margin: 0;
+  font-size: 0.9rem;
+  line-height: 1.35;
+}
+.night-wait-clock {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  opacity: 0.85;
+}
+/* On the main night button: where it goes afterwards. */
+.night-then {
+  margin-left: 2px;
+  font-size: 0.82em;
+  opacity: 0.72;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+/* ---------------------------------------------------------------- the Storyteller's rule triggers by day */
+
+.trigger-prompt {
+  position: fixed;
+  right: 16px;
+  top: 104px;
+  z-index: 78;
+  width: min(360px, calc(100vw - 32px));
+  display: grid;
+  gap: 8px;
+  padding: 14px 16px 16px;
+  border-color: rgba(207, 167, 91, 0.6);
+  animation: drop 0.3s var(--ease-out);
+}
+.trigger-prompt p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.4;
+}
+.trigger-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+/* The Storyteller's day abilities card (and its tucked-away tab). */
+.day-abilities-tab {
+  position: fixed;
+  right: 16px;
+  top: 104px;
+  z-index: 70;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.day-abilities {
+  position: fixed;
+  right: 16px;
+  top: 104px;
+  z-index: 70;
+  width: min(380px, calc(100vw - 32px));
+  max-height: calc(100vh - 220px);
+  overflow-y: auto;
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px 14px;
+}
+.day-ability {
+  display: grid;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+.day-ability p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--text-dim);
+}
+.day-ability .day-note {
+  color: var(--text);
+}
+.day-ability-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.day-ability select {
+  max-width: 48%;
+}
+.day-used {
+  font-size: 12px;
+  opacity: 0.7;
+}
