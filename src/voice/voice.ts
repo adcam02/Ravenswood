@@ -59,6 +59,22 @@ const MAX_LINES = 30;
 /** New calls started per sync (five a second): a meeting's worth of calls goes out over a couple of seconds, not in one burst. */
 const NEW_CALLS_PER_SYNC = 2;
 
+/**
+ * A line that hasn't connected after this long never will: its call (or the answer) was lost in the lobby, as
+ * happens when the other side's connection to it blips at that moment. It's hung up and dialled again, rather than
+ * left half-made for good (which is how two players used to lose each other until one of them restarted).
+ */
+const CONNECT_TIMEOUT_MS = 12000;
+/** A line whose connection has dropped is given this long to come back before it's dialled afresh. */
+const DOWN_MS = 8000;
+/**
+ * One side calls (the lower voice id), so two browsers don't call each other at once. If no line has come after
+ * this long, the other side calls instead: the caller may think its line is fine when it's dead at this end.
+ */
+const BACKUP_CALL_MS = 10000;
+/** Two calls crossing within this long of each other: the lower id's is the one kept, at both ends. */
+const CROSSED_MS = 5000;
+
 /** Opus bitrates, in bits per second: plenty for speech, and lower once a crowd is on the line. */
 const BITRATE = 24000;
 const CROWD_BITRATE = 16000;
@@ -123,6 +139,11 @@ interface Link {
   open: boolean;
   /** Whether we're sending our voice down this line (not while it only lingers out of earshot). */
   sending: boolean;
+  /** We made the call (rather than answered it), and when. */
+  outgoing: boolean;
+  born: number;
+  /** Since when its connection has been down (0: it isn't). */
+  downSince: number;
 }
 
 /**
@@ -144,6 +165,8 @@ class Voice {
   private wanted = new Map<string, number>();
   /** When a line stopped being wanted: it stays open, silent, for a while in case they come back. */
   private unwantedSince = new Map<string, number>();
+  /** Since when someone in earshot has had no line to us (the backup call waits on it). */
+  private missingSince = new Map<string, number>();
   private answering = new WeakSet<Peer>();
 
   /** Starts answering calls on this peer. Safe to call again with the same or a new peer. */
@@ -165,9 +188,23 @@ class Voice {
         call.close();
         return;
       }
-      this.links.get(call.peer)?.call.close();
+      const had = this.links.get(call.peer);
+      // Our calls crossed: the lower id's call is kept at both ends (so the other side keeps ours too).
+      if (had && had.outgoing && !had.open && Date.now() - had.born < CROSSED_MS && peer.id && peer.id < call.peer) {
+        call.close();
+        return;
+      }
+      // Otherwise theirs replaces whatever we had (they've come back, or our line was dead at their end).
+      if (had) this.drop(call.peer, had);
       call.answer(this.stream(), { sdpTransform: tuneOpus });
-      this.track(call);
+      this.track(call, false);
+    });
+    // A call to someone the lobby couldn't reach just then: it will never be answered, so it's dialled again soon.
+    peer.on('error', (err) => {
+      if (this.peer !== peer || (err as { type?: string }).type !== 'peer-unavailable') return;
+      const id = /peer (\S+)$/.exec(String((err as { message?: string }).message ?? ''))?.[1];
+      const link = id ? this.links.get(id) : undefined;
+      if (id && link && !link.open) this.drop(id, link);
     });
   }
 
@@ -330,25 +367,30 @@ class Voice {
       if (voiceId === peer.id) continue;
       const link = this.links.get(voiceId);
       if (link) {
+        this.missingSince.delete(voiceId);
         link.audio.volume = Math.max(0, Math.min(1, gain * master));
         // (And muted outright when they shouldn't be heard at all, for browsers that ignore the volume.)
         link.audio.muted = gain <= 0.001;
         this.setSending(link, (l.heard ?? 1) > 0.001);
         continue;
       }
-      // One side calls, so two browsers never call each other at once.
-      if (!canCall || peer.id > voiceId) continue;
+      const missing = this.missingSince.get(voiceId) ?? now;
+      this.missingSince.set(voiceId, missing);
+      // One side calls (the lower id), so two browsers don't call each other at once; the other side only once
+      // they've been without a line for a while.
+      if (!canCall || (peer.id > voiceId && now - missing < BACKUP_CALL_MS)) continue;
       if (dialled >= NEW_CALLS_PER_SYNC) continue;
       if (now - (this.lastTry.get(voiceId) ?? 0) < 6000) continue;
       dialled += 1;
       this.lastTry.set(voiceId, now);
       try {
         const call = peer.call(voiceId, this.stream(), { sdpTransform: tuneOpus });
-        if (call) this.track(call);
+        if (call) this.track(call, true);
       } catch (e) {
         console.warn('Voice call failed', e);
       }
     }
+    for (const id of this.missingSince.keys()) if (!this.wanted.has(id)) this.missingSince.delete(id);
     // People who've wandered out of range go quiet at once (and stop getting our voice), and the line is
     // hung up later (sooner if there are too many open).
     const idle: [string, number][] = [];
@@ -369,7 +411,6 @@ class Voice {
       spare -= 1;
       const link = this.links.get(id)!;
       this.unwantedSince.delete(id);
-      link.call.close();
       this.drop(id, link);
     }
     this.capBitrate();
@@ -442,11 +483,11 @@ class Voice {
     }
   }
 
-  private track(call: MediaConnection) {
+  private track(call: MediaConnection, outgoing: boolean) {
     const id = call.peer;
     const audio = new Audio();
     audio.autoplay = true;
-    const link: Link = { call, audio, open: false, sending: true };
+    const link: Link = { call, audio, open: false, sending: true, outgoing, born: Date.now(), downSince: 0 };
     this.links.set(id, link);
     call.on('stream', (remote) => {
       if (this.links.get(id) !== link) return;
@@ -459,30 +500,48 @@ class Voice {
     const lost = () => this.drop(id, link);
     call.on('close', lost);
     call.on('error', lost);
-    // Media connections don't always report a dead line, so watch the connection itself too.
+    // Media connections don't always report a dead line (or one that never connected), so each line is checked
+    // itself: one that never connects, or stays down, is hung up and dialled again.
     const watch = setInterval(() => {
       if (this.links.get(id) !== link) return clearInterval(watch);
-      const state = call.peerConnection?.iceConnectionState;
-      if (state === 'failed' || state === 'closed') {
-        call.close();
-        lost();
+      const now = Date.now();
+      const pc = call.peerConnection;
+      const state = pc?.connectionState ?? pc?.iceConnectionState;
+      if (state === 'failed' || state === 'closed') return lost();
+      if (!link.open) {
+        if (now - link.born > CONNECT_TIMEOUT_MS) lost();
+        return;
       }
-    }, 3000);
+      if (state === 'disconnected') {
+        link.downSince ||= now;
+        if (now - link.downSince > DOWN_MS) return lost();
+      } else link.downSince = 0;
+      // A voice that stopped playing (a phone call or another app took the sound, a headset was swapped) starts again.
+      if (audio.paused && audio.srcObject) void audio.play().catch(() => {});
+      // And ours goes down the line if it should (a track swap that didn't take is tried again).
+      if (link.sending && pc) {
+        const want = this.stream().getAudioTracks()[0] ?? null;
+        for (const sender of pc.getSenders()) {
+          if ((!sender.track || sender.track.kind === 'audio') && sender.track !== want) void sender.replaceTrack(want).catch(() => {});
+        }
+      }
+    }, 2000);
   }
 
+  /** Hangs up a line (both ends: the other side notices and calls again if they still want us). */
   private drop(id: string, link: Link) {
     if (this.links.get(id) !== link) return;
     this.links.delete(id);
+    // (A call never answered isn't open, so closing it fires nothing: it's let go of here either way.)
+    link.call.close();
     link.audio.srcObject = null;
     link.audio.remove();
     this.lastTry.set(id, Date.now() - 3000);
   }
 
   private closeAll() {
-    for (const [id, l] of this.links) {
-      l.call.close();
-      this.drop(id, l);
-    }
+    for (const [id, l] of this.links) this.drop(id, l);
+    this.missingSince.clear();
   }
 }
 
